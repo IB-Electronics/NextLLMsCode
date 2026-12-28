@@ -1,32 +1,82 @@
-# NextLLMs Code
+<p align="center">
+  <img src="docs/images/mark.png" width="112" alt="NextLLMs Code">
+</p>
+<h1 align="center">NextLLMs Code</h1>
+<p align="center">
+  <strong>From a question to a working change, right in your project.</strong><br>
+  Ask AI to explore your code, plan an edit, and show you the diff in one desktop workspace.
+</p>
 
-AI coding assistant for local projects with parallel subagents and support for your own model gateway.
+<p align="center">
+  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.25"><img alt="Release v0.4.25" src="https://img.shields.io/badge/release-v0.4.25-ff7849?style=for-the-badge&logo=github"></a>
+  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-52cddd?style=for-the-badge&logo=tauri">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-282833?style=for-the-badge&logo=rust">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
+  <a href="LICENSE"><img alt="PolyForm Noncommercial" src="https://img.shields.io/badge/PolyForm-Noncommercial-775489?style=for-the-badge"></a>
+</p>
 
-## Develop locally
+<p align="center">
+  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.25/NextLLMs-Code-0.4.25.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
+  <a href="#parallel-agents">Parallel agents</a> &nbsp; · &nbsp;
+  <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
+  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases">Release notes</a>
+</p>
 
-Install Node.js, Rust, and the Tauri prerequisites for your system. Windows builds require WebView2.
+<img src="docs/images/workspace.png" width="100%" alt="NextLLMs Code showing a conversation about a landing page beside the project files and HTML editor">
+
+<p align="center"><sub>Orbit, a sample project in the v0.4.25 desktop interface. The conversation uses demo data.</sub></p>
+
+## Quick start
+
+1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.25)** with Microsoft Edge WebView2 installed.
+2. **Choose a provider.** Sign in with a NextLLMs account that has Code access, or connect your own HTTPS gateway with an API key and model ID. Gateway requests go to your provider and may incur charges.
+3. **Open a project folder.** Select **Plan** and try the prompt below. Review the plan before switching to an editing mode.
+
+> Find where the homepage gets its colors. Plan a dark theme that respects the visitor’s system preference. Tell me which files would change and how to test it.
+
+## Inside the workspace
+
+| When you want to… | Try this |
+| --- | --- |
+| Understand a project | Use **Plan** to explore files without writing changes. |
+| Control each edit | Choose **Ask** to review proposed edits and commands. |
+| Work through a change | Choose **Code** for direct project edits. Local commands still require approval. |
+| Check the result | Inspect the Git diff or open an isolated static HTML preview. Scripts and network access are disabled in the preview. |
+| Understand a long session | Open **Response details** for model, token usage, duration and reported cost when available. Use `/compact` to summarize a finished conversation. |
+
+## Parallel agents
+
+<img src="docs/images/agents.svg" width="100%" alt="One lead agent assigns three read-only checks for layout, accessibility and tests, then combines their findings into one review.">
+
+Request subagents explicitly with `/agents`. Up to three can inspect different parts of the project at once. They return their findings to the lead agent, which coordinates any edits under the selected permissions.
+
+> /agents Review the new dark theme. Have one agent check the layout, one check contrast and keyboard focus, and one look for missing tests. Give me a single prioritized list.
+
+## Build from source
+
+Install Node.js, Rust and the Tauri prerequisites for your system. Run these commands from the repository root.
 
 ```sh
 npm ci
 npm run tauri -- dev
 ```
 
-## Build on Windows
-
-```sh
-npm run tauri -- build --no-bundle
-```
-
-The standalone executable is written to `src-tauri/target/release/nextllms-code.exe`. To build the NSIS installer, run `npm run tauri -- build`.
-
-In-app update verification requires the public signing key to be embedded at build time through `NEXTLLMS_UPDATE_PUBLIC_KEY`. Local development builds work without a configured key.
-
-## Test
+<details>
+<summary><strong>Tests and Windows builds</strong></summary>
 
 ```sh
 npm run test:agent-protocol
+npm run build
+npm run tauri -- build --no-bundle
 ```
+
+The executable is written to `src-tauri/target/release/nextllms-code.exe`. Run `npm run tauri -- build` to create the NSIS installer.
+
+In-app update verification requires the public signing key to be embedded at build time through `NEXTLLMS_UPDATE_PUBLIC_KEY`. Local development builds work without a configured key.
+
+</details>
 
 ## License
 
-The desktop client is licensed under the PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). The hosted NextLLMs service is separate from this desktop client.
+The desktop client is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). The hosted NextLLMs service is separate from this client.

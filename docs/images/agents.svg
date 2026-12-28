@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="232" viewBox="0 0 960 232">
+  <rect width="960" height="232" rx="18" fill="#17161f"/>
+  <g fill="none" stroke="#ad797e" stroke-width="2">
+    <path d="M225 116H335M625 116H735"/>
+    <path d="M255 116C295 116 279 44 320 44H335M255 116C295 116 279 188 320 188H335M625 44H640C681 44 665 116 705 116M625 188H640C681 188 665 116 705 116"/>
+  </g>
+  <g fill="#292734" stroke="#514957">
+    <rect x="335" y="18" width="290" height="52" rx="12"/>
+    <rect x="335" y="90" width="290" height="52" rx="12"/>
+    <rect x="335" y="162" width="290" height="52" rx="12"/>
+  </g>
+  <rect x="30" y="78" width="195" height="76" rx="16" fill="#452e30" stroke="#ff966e"/>
+  <rect x="735" y="78" width="195" height="76" rx="16" fill="#ff9568"/>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="600" text-anchor="middle" fill="#fff3ed">
+    <text x="128" y="123">Lead agent</text><text x="832" y="123" fill="#24151d">One review</text>
+    <text x="480" y="51">Layout</text><text x="480" y="123">Accessibility</text><text x="480" y="195">Tests</text>
+  </g>
+  <g fill="#ffad86"><circle cx="255" cy="116" r="5"/><circle cx="705" cy="116" r="5"/><circle cx="360" cy="44" r="4"/><circle cx="360" cy="116" r="4"/><circle cx="360" cy="188" r="4"/></g>
+</svg>
