@@ -18,6 +18,9 @@
 <p align="center">
   <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.25/NextLLMs-Code-0.4.25.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
+  <a href="#models-and-context">Models</a> &nbsp; · &nbsp;
+  <a href="#skills">Skills</a> &nbsp; · &nbsp;
+  <a href="#privacy-and-control">Privacy</a> &nbsp; · &nbsp;
   <a href="#parallel-agents">Parallel agents</a> &nbsp; · &nbsp;
   <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
   <a href="https://github.com/IB-Electronics/NextLLMsCode/releases">Release notes</a>
@@ -34,6 +37,36 @@
 3. **Open a project folder.** Select **Plan** and try the prompt below. Review the plan before switching to an editing mode.
 
 > Find where the homepage gets its colors. Plan a dark theme that respects the visitor’s system preference. Tell me which files would change and how to test it.
+
+## Models and context
+
+<img src="docs/images/model-context.png" width="100%" alt="Searchable model menu grouped by provider and a context window showing estimated token use and remaining room">
+
+<p align="center"><sub>Desktop v0.4.25 with sample models and usage data. Your selection depends on your plan and provider.</sub></p>
+
+**Switch models mid-conversation.** Search by name or browse by provider. The NextLLMs catalog includes GPT, Claude, Gemini, DeepSeek and Kimi models. Adjust reasoning effort on supported models, or connect an OpenAI Chat Completions or Anthropic Messages gateway.
+
+**See how much room is left.** Click the ring beside the reasoning selector to inspect the context estimate. In v0.4.25 the meter uses a fixed 128,000-token reference and estimated categories. For reported usage and cost, open **Response details** under a reply.
+
+## Skills
+
+Turn a recurring task into a slash command. If you already use Claude Code skills, you can import compatible `SKILL.md` packages into your NextLLMs account.
+
+<img src="docs/images/skill-library.png" width="100%" alt="Skills settings with ZIP and folder import controls and two example slash commands">
+
+**Try the examples above.** Download or clone this repository. In **Settings → Skills → Import folder**, choose one of the folders below. You can also import a ZIP containing a single skill. Type `/` in chat to select an enabled command.
+
+| Example skill | Try it in chat |
+| --- | --- |
+| [design-review](examples/skills/design-review/SKILL.md) | `/design-review Check the sign-in form for keyboard users.` |
+| [release-notes](examples/skills/release-notes/SKILL.md) | `/release-notes Summarize this diff for customers.` |
+
+<details>
+<summary><strong>What carries over from Claude Code?</strong></summary>
+
+The importer reads the Markdown instructions, name, description and invocation flags such as `disable-model-invocation` and `user-invocable`. Claude-specific hooks, agent, context and model settings are ignored. An `allowed-tools` entry does not grant tool permissions. Review the package before uploading it to your account.
+
+</details>
 
 ## Inside the workspace
 
@@ -52,6 +85,16 @@
 Request subagents explicitly with `/agents`. Up to three can inspect different parts of the project at once. They return their findings to the lead agent, which coordinates any edits under the selected permissions.
 
 > /agents Review the new dark theme. Have one agent check the layout, one check contrast and keyboard focus, and one look for missing tests. Give me a single prioritized list.
+
+## Privacy and control
+
+| What you control | How the desktop client handles it |
+| --- | --- |
+| **Chat history** | Conversations are saved on your computer as [local JSON files](src-tauri/src/local_chats.rs). The app does not encrypt these files. Relevant messages and project context are sent for inference. |
+| **Project access** | The [file tools](src-tauri/src/agent.rs) block common sensitive paths such as `.env`, `.ssh` and `.git`. Check what you paste or attach, since ordinary files can contain secrets too. |
+| **Your gateway** | Connect directly from the login screen without a NextLLMs account. On Windows, the [local gateway](src-tauri/src/gateway.rs) stores credentials in the OS credential store. Remote endpoints require HTTPS. |
+
+For managed OpenRouter requests, NextLLMs requests zero data retention and disables data collection in the routing settings. This applies to that route only. Check your chosen provider’s retention and training policies before sending sensitive material.
 
 ## Snow theme
 
