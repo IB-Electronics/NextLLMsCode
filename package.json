@@ -1,0 +1,28 @@
+{
+  "name": "nextllms-code",
+  "private": true,
+  "version": "0.4.25",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "test:agent-protocol": "node tests/agent-protocol.cjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "katex": "^0.19.4",
+    "monaco-editor": "^0.57.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/katex": "^0.16.8",
+    "typescript": "^5.7.0",
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "monaco-editor": {
+      "dompurify": "3.5.2"
+    }
+  }
+}

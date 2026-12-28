@@ -1,0 +1,30 @@
+:root {
+  --canvas: #191a1c;
+  --rail: #202124;
+  --raised: #26272a;
+  --field: #2c2e32;
+  --hover: #303237;
+  --selected: #393c42;
+  --line: #303238;
+  --line-strong: #43464d;
+  --text: #efefef;
+  --muted: #a6a6a6;
+  --sidebar-width: 290px;
+  --desktop-composer-width: 768px;
+  --desktop-composer-height: 56px;
+  --desktop-composer-radius: 14px;
+  --desktop-font: "Segoe UI", system-ui, sans-serif;
+}
+
+:root:is([data-theme=light], [data-color-mode=light]) {
+  --canvas: #fcfcfb;
+  --rail: #f4f4f2;
+  --raised: #fff;
+  --field: #f0f0ee;
+  --hover: #eaeae7;
+  --selected: #e0e0dc;
+  --line: #e0e0dc;
+  --line-strong: #bdbdb7;
+  --text: #222221;
+  --muted: #60605c;
+}

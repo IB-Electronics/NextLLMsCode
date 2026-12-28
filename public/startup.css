@@ -1,0 +1,55 @@
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--canvas, #191919); color: var(--text, #efefef); }
+#startup-status {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: var(--canvas, #191919);
+  color: var(--text, #efefef);
+  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+}
+#startup-status[hidden] { display: none; }
+.splash-content { display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px 14px; text-align: left; }
+.splash-mark { grid-row: span 2; }
+.splash-mark img { display: block; width: 44px; height: 44px; object-fit: contain; image-rendering: -webkit-optimize-contrast; }
+[data-theme=light] #startup-status { background: var(--canvas, #f7f7f5); color: var(--text, #191919); }
+[data-theme=light] #startup-status p { color: var(--muted, #666); }
+[data-theme=light] .splash-mark img { filter: brightness(0); }
+#startup-status strong { font-size: 21px; font-weight: 600; letter-spacing: -.025em; }
+#startup-status strong span { font-weight: 400; }
+#startup-status p { max-width: 260px; margin: 0; color: var(--muted, #a6a6a6); font-size: 12px; position: relative; padding-bottom: 10px; }
+#startup-status p::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 72px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+  opacity: .38;
+  animation: splash-bar 1.2s ease-in-out infinite;
+}
+@keyframes splash-bar {
+  0%, 100% { transform: translateX(0); opacity: .22; }
+  50% { transform: translateX(36px); opacity: .55; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #startup-status { transition: opacity 220ms ease; }
+  #startup-status.is-leaving { opacity: 0; }
+  .splash-mark { animation: splash-logo-in 360ms cubic-bezier(.2,.75,.25,1) both; }
+  .splash-content > strong,
+  #startup-message { animation: splash-type-in 300ms ease-out both; }
+  .splash-content > strong { animation-delay: 75ms; }
+  #startup-message { animation-delay: 130ms; }
+  @keyframes splash-logo-in {
+    from { opacity: 0; transform: translateX(-9px) scale(.92); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes splash-type-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: none; }
+  }
+}
