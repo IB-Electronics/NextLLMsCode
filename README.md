@@ -23,9 +23,9 @@
   <a href="https://github.com/IB-Electronics/NextLLMsCode/releases">Release notes</a>
 </p>
 
-<img src="docs/images/workspace.png" width="100%" alt="NextLLMs Code showing a conversation about a landing page beside the project files and HTML editor">
+<img src="docs/images/workspace.png" width="100%" alt="NextLLMs Code in dark mode with the Orbit landing page conversation open and the editor closed">
 
-<p align="center"><sub>Orbit, a sample project in the v0.4.25 desktop interface. The conversation uses demo data.</sub></p>
+<p align="center"><sub>Orbit, a sample project in the v0.4.25 desktop interface. The conversation uses demo data. &nbsp; · &nbsp; <a href="#snow-theme">View with snow ↓</a></sub></p>
 
 ## Quick start
 
@@ -52,6 +52,12 @@
 Request subagents explicitly with `/agents`. Up to three can inspect different parts of the project at once. They return their findings to the lead agent, which coordinates any edits under the selected permissions.
 
 > /agents Review the new dark theme. Have one agent check the layout, one check contrast and keyboard focus, and one look for missing tests. Give me a single prioritized list.
+
+## Snow theme
+
+<img src="docs/images/workspace-snow.png" width="100%" alt="The same Orbit chat with falling snow, a snow-covered input box and a snowman in the lower left corner">
+
+<p align="center"><sub>Toggle <strong>Settings → General → Snow theme</strong> to switch between the two views. Try picking up the snowman.</sub></p>
 
 ## Build from source
 
