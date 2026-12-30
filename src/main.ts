@@ -3439,10 +3439,75 @@ function appendToolDetails(container: HTMLElement, actions: ReturnType<typeof pa
   details.className = 'agent-tool-details';
   const heading = document.createElement('summary');
   heading.textContent = t('chat.toolDetails');
-  const code = document.createElement('pre');
-  const raw = JSON.stringify(actions, null, 2);
-  code.textContent = raw.length > 32_000 ? raw.slice(0, 32_000) + '\n…' : raw;
-  details.append(heading, code);
+  heading.dataset.i18n = 'chat.toolDetails';
+  const count = document.createElement('span');
+  count.className = 'agent-tool-count';
+  count.textContent = String(actions.length);
+  const title = document.createElement('span');
+  title.textContent = heading.textContent;
+  title.dataset.i18n = 'chat.toolDetails';
+  delete heading.dataset.i18n;
+  heading.replaceChildren(title, count);
+  const list = document.createElement('ul');
+  list.className = 'agent-tool-list';
+  const labels = {
+    read: 'read', search: 'search', edit: 'edit', patch: 'edit', file: 'file',
+    run: 'run', delegate: 'delegate', steps: 'steps',
+  } as const;
+
+  for (const action of actions) {
+    const card = document.createElement('li');
+    const label = document.createElement('strong');
+    const key = `chat.activity.${labels[action.type]}` as const;
+    label.textContent = t(key);
+    label.dataset.i18n = key;
+    card.append(label);
+    if (action.type === 'steps' || action.type === 'delegate') {
+      const tasks = document.createElement('ul');
+      tasks.className = 'agent-tool-tasks';
+      const items = action.type === 'steps' ? action.items : action.tasks;
+      for (const item of items) {
+        const row = document.createElement('li');
+        const name = document.createElement('span');
+        name.textContent = item.title;
+        row.append(name);
+        if ('status' in item && (item.status === 'done' || item.status === 'in_progress' || item.status === 'pending')) {
+          const status = document.createElement('small');
+          const statusKey = `chat.activity.${item.status}` as const;
+          status.className = `agent-step-state is-${item.status}`;
+          status.textContent = t(statusKey);
+          status.dataset.i18n = statusKey;
+          row.append(status);
+        }
+        tasks.append(row);
+      }
+      card.append(tasks);
+    } else {
+      const subject = document.createElement('span');
+      subject.className = 'agent-tool-subject';
+      subject.textContent = action.type === 'run' ? action.program
+        : action.type === 'search' ? [action.query, action.path].filter(Boolean).join(' · ')
+        : action.path;
+      card.append(subject);
+      if ((action.type === 'run' || action.type === 'read') && action.reason) {
+        const reason = document.createElement('p');
+        reason.textContent = action.reason;
+        card.append(reason);
+      }
+      if (action.type === 'run' && action.args.length) {
+        const technical = document.createElement('details');
+        const caption = document.createElement('summary');
+        caption.dataset.i18n = 'chat.activity.arguments';
+        caption.textContent = t('chat.activity.arguments');
+        const command = document.createElement('pre');
+        command.textContent = [action.program, ...action.args.map(arg => JSON.stringify(arg))].join(' ');
+        technical.append(caption, command);
+        card.append(technical);
+      }
+    }
+    list.append(card);
+  }
+  details.append(heading, list);
   container.after(details);
 }
 

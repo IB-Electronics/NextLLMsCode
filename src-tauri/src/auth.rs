@@ -485,36 +485,6 @@ pub fn clear_provider_key() -> Result<ProviderSettings, String> {
     get_provider_settings()
 }
 
-pub fn manage_skills(
-    operation: String,
-    id: Option<String>,
-    payload: Option<serde_json::Value>,
-) -> Result<serde_json::Value, String> {
-    use reqwest::Method;
-    match (operation.as_str(), id, payload) {
-        ("list", None, None) => desktop_request(Method::GET, "/skills", None),
-        ("import", None, Some(body)) if body.to_string().len() <= 11_300_000 => {
-            desktop_request(Method::POST, "/skills", Some(body))
-        }
-        (operation @ ("enable" | "disable" | "remove"), Some(id), None)
-            if id.len() == 24
-                && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
-        {
-            let path = format!("/skills/{id}");
-            if operation == "remove" {
-                desktop_request(Method::DELETE, &path, None)
-            } else {
-                desktop_request(
-                    Method::PATCH,
-                    &path,
-                    Some(serde_json::json!({ "enabled": operation == "enable" })),
-                )
-            }
-        }
-        _ => Err("Ungültige Skill-Aktion oder Paket zu groß".into()),
-    }
-}
-
 pub fn context_window(model: String, chat_id: Option<String>) -> Result<serde_json::Value, String> {
     if model.is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
         return Err("Ungültiges Modell".into());

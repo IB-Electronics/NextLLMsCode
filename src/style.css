@@ -964,13 +964,38 @@ dialog { padding: 0; color: var(--text); background: var(--rail); border: 1px so
 dialog[open] { animation: popup-in 160ms ease-out; }
 dialog::backdrop { background: #0007; }
 .settings-dialog { width: min(1024px, calc(100% - 42px)); height: min(730px, calc(100% - 56px)); overflow: hidden; }
-.skill-actions, .skill-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.skill-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.skill-row > div { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.skill-row p { margin: 3px 0; }
-.skill-status, .skill-row small { color: var(--muted); }
-.skill-actions button, .skill-row button { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
-.skill-actions button:hover, .skill-row button:hover { background: var(--hover); }
+.skill-actions, .skill-confirm footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
+.skill-actions button, .skill-confirm button {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px;
+  border: 1px solid var(--line-strong); border-radius: 9px; font-size: 13px; font-weight: 500;
+}
+.skill-actions button:hover, .skill-confirm button:hover { background: var(--hover); }
+.skill-actions .skill-primary, .skill-confirm .skill-primary { color: var(--on-contrast); background: var(--contrast); }
+.skill-actions .skill-primary:hover, .skill-confirm .skill-primary:hover { background: var(--contrast); opacity: .88; }
+.skill-list { display: grid; gap: 10px; color: var(--muted); }
+.skill-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center; gap: 14px; padding: 16px; border-radius: 13px;
+  background: var(--canvas); border: 1px solid var(--line); color: var(--text);
+}
+.skill-mark, .skill-remove { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; }
+.skill-mark { align-self: start; background: var(--hover); color: var(--text); }
+.skill-remove { color: var(--muted); }
+.skill-remove:hover, .skill-confirm .skill-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, transparent); }
+.skill-row > div, .skill-confirm { overflow-wrap: anywhere; }
+.skill-row strong { font-size: 14px; font-weight: 600; }
+.skill-row p { font-size: 13px; margin: 5px 0 0; line-height: 1.5; }
+.skill-row:has([aria-checked=false]) :is(.skill-mark, strong) { color: var(--muted); }
+.skill-status:empty { display: none; }
+.skill-confirm { padding: 22px; width: min(430px, 90vw); border-radius: 16px; }
+.skill-confirm h3 { margin: 0 0 18px; font-size: 18px; }
+.skill-confirm p { max-height: 28vh; overflow: auto; margin: 6px 0 14px; }
+.skill-confirm small { display: block; color: var(--muted); font-size: 13px; }
+.skill-confirm footer { justify-content: flex-end; margin-bottom: 0; }
+@media(max-width: 800px) {
+  .skill-mark { display: none; }
+  .skill-row { grid-template-columns: minmax(0, 1fr) auto auto; padding: 12px; gap: 8px; }
+}
 .skill-popup {
   position: absolute;
   left: 0;
@@ -1598,6 +1623,17 @@ dialog::backdrop { background: #0007; }
 .chat-setting-change { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; text-align: center; }
 .chat-setting-change::before, .chat-setting-change::after { content: ''; height: 1px; background: var(--line); flex: 1; }
 
-.agent-tool-details { margin: 6px 0; color: var(--muted); font-size: 12px; }
-.agent-tool-details summary { width: fit-content; cursor: pointer; }
-.agent-tool-details pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-tool-details { margin: 9px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.agent-tool-details summary { width: fit-content; cursor: pointer; border-radius: 6px; padding: 3px 6px; }
+.agent-tool-details summary:hover { background: var(--hover); color: var(--text); }
+.agent-tool-count { margin-inline-start: 7px; padding: 1px 6px; border-radius: 8px; background: var(--hover); }
+.agent-tool-list, .agent-tool-tasks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 5px; }
+.agent-tool-list > li { padding: 9px 12px; background: var(--rail); border: 1px solid var(--line); border-radius: 9px; }
+.agent-tool-list strong { color: var(--text); font-weight: 600; }
+.agent-tool-subject { margin-inline-start: 8px; }
+.agent-tool-list p { margin: 4px 0 0; }
+.agent-tool-tasks li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; }
+.agent-step-state { border-radius: 6px; padding: 1px 6px; background: var(--hover); font-size: 11px; }
+.agent-step-state.is-done { color: var(--text); }
+.agent-step-state.is-in_progress { color: var(--text); border: 1px solid var(--accent); }
+.agent-tool-details pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

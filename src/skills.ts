@@ -7,15 +7,42 @@ type Skill = {
   description: string;
   enabled: boolean;
   userInvocable: boolean;
-  review?: { status: string };
 };
 
-function encodeFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden.'));
-    reader.readAsDataURL(file);
+type Candidate = Pick<Skill, 'id' | 'name' | 'description'> & { count: number };
+const symbols = {
+  folder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  zip: 'M4 4h16v5H4zM5 9v11h14V9M10 13h4',
+  trash: 'M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6',
+  skill: 'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z',
+};
+function symbol(kind: keyof typeof symbols) {
+  return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[kind]}"/></svg>`;
+}
+
+function confirmSkill(skill: Skill | Candidate, removing: boolean): Promise<boolean> {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'skill-confirm';
+  dialog.setAttribute('aria-labelledby', 'skill-confirm-title');
+  dialog.innerHTML = `<form method="dialog">
+    <h3 id="skill-confirm-title"></h3><strong></strong><p></p><small></small>
+    <footer><button autofocus value="cancel"></button><button value="ok"></button></footer>
+  </form>`;
+  dialog.querySelector('h3')!.textContent = removing ? t('skills.removeTitle') : t('skills.importTitle');
+  dialog.querySelector('strong')!.textContent = '/' + skill.name;
+  dialog.querySelector('p')!.textContent = skill.description;
+  dialog.querySelector('small')!.textContent = 'count' in skill ? t('skills.importHint', { count: skill.count }) : t('skills.removeHint');
+  const [cancel, accept] = dialog.querySelectorAll('button');
+  cancel.textContent = t('skills.cancel');
+  accept.textContent = removing ? t('skills.remove') : t('skills.install');
+  accept.className = removing ? 'skill-danger' : 'skill-primary';
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'ok');
+    }, { once: true });
+    dialog.showModal();
   });
 }
 
@@ -25,12 +52,10 @@ export function setupSkills(settings: HTMLDialogElement, prompt: HTMLTextAreaEle
   settings.querySelector('.settings-content')!.insertAdjacentHTML('beforeend', `
     <section class="settings-panel" data-content="skills" hidden>
       <h3 data-i18n="skills.title">Skills</h3>
-      <p data-i18n="skills.desc">Skills from your NextLLMs account. Type / in chat to pick an active skill.</p>
+      <p data-i18n="skills.desc"></p>
       <div class="skill-actions">
-        <button type="button" data-import="zip" data-i18n="skills.importZip">Import ZIP</button>
-        <button type="button" data-import="folder" data-i18n="skills.importFolder">Import folder</button>
-        <input type="file" data-file="zip" accept=".zip" hidden>
-        <input type="file" data-file="folder" webkitdirectory hidden>
+        <button type="button" class="skill-primary" data-import="folder">${symbol('folder')}<span data-i18n="skills.importFolder"></span></button>
+        <button type="button" data-import="zip">${symbol('zip')}<span data-i18n="skills.importZip"></span></button>
       </div>
       <p role="status" class="skill-status"></p>
       <div class="skill-list"></div>
@@ -40,7 +65,7 @@ export function setupSkills(settings: HTMLDialogElement, prompt: HTMLTextAreaEle
   const status = panel.querySelector<HTMLElement>('.skill-status')!;
   const popup = document.createElement('div');
   popup.className = 'skill-popup';
-  popup.setAttribute('aria-label', 'Skill auswählen');
+  popup.setAttribute('aria-label', t('skills.title'));
   popup.hidden = true;
   prompt.closest('.composer-input')!.before(popup);
 
@@ -60,7 +85,7 @@ export function setupSkills(settings: HTMLDialogElement, prompt: HTMLTextAreaEle
   const slash = () => {
     const caret = prompt.selectionStart ?? prompt.value.length;
     const before = prompt.value.slice(0, caret);
-    const m = before.match(/(?:^|\s)(\/([\p{L}\p{N}-]*))$/u);
+    const m = before.match(/^\s*(\/([\p{L}\p{N}-]*))$/u);
     if (!m) return null;
     const token = m[1];
     const query = m[2] || '';
@@ -117,55 +142,56 @@ export function setupSkills(settings: HTMLDialogElement, prompt: HTMLTextAreaEle
       const description = document.createElement('p');
       description.textContent = skill.description;
       info.append(name, description);
-      if (skill.review?.status === 'warning') {
-        const warning = document.createElement('small');
-        warning.textContent = t('skills.warning');
-        info.append(warning);
-      }
+      const mark = document.createElement('span');
+      mark.className = 'skill-mark';
+      mark.innerHTML = symbol('skill');
       const toggle = document.createElement('button');
       toggle.type = 'button';
-      toggle.textContent = skill.enabled ? t('skills.disable') : t('skills.enable');
+      toggle.className = 'system-switch' + (skill.enabled ? ' is-on' : '');
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-checked', String(skill.enabled));
+      toggle.title = (skill.enabled ? t('skills.disable') : t('skills.enable')) + ' /' + skill.name;
+      toggle.setAttribute('aria-label', toggle.title);
       toggle.addEventListener('click', () => void request(skill.enabled ? 'disable' : 'enable', skill.id));
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.textContent = t('skills.remove');
-      remove.addEventListener('click', () => void request('remove', skill.id));
-      row.append(info, toggle, remove);
+      remove.className = 'skill-remove';
+      remove.innerHTML = symbol('trash');
+      remove.title = t('skills.remove') + ' /' + skill.name;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', async () => {
+        if (await confirmSkill(skill, true)) await request('remove', skill.id);
+      });
+      row.append(mark, info, toggle, remove);
       list.append(row);
     }
     if (loadedAccount === account() && !skills.length) list.textContent = t('skills.empty');
   }
 
-  async function request(operation: string, id?: string, selection?: File[]) {
+  async function request(operation: string, id?: string) {
     const user = account();
     if (!user || pending) return;
     pending = true;
     panel.querySelectorAll<HTMLButtonElement>('button').forEach(button => { button.disabled = true; });
-    status.textContent = operation === 'import' ? 'Skill wird geprüft …' : 'Skills werden geladen …';
+    status.textContent = '';
     renderPopup();
     try {
-      let payload;
-      if (selection) {
-        if (selection.length > 100 || selection.reduce((total, file) => total + file.size, 0) > 8 * 1024 * 1024) {
-          throw new Error('Das Skill-Paket ist zu groß.');
-        }
-        if (selection.length === 1 && /\.zip$/i.test(selection[0].name)) {
-          payload = { archive: await encodeFile(selection[0]) };
-        } else {
-          payload = { files: await Promise.all(selection.map(async file => {
-            if (file.size > 2 * 1024 * 1024) throw new Error('Eine Datei im Skill-Paket ist zu groß.');
-            return { path: file.webkitRelativePath || file.name, data: await encodeFile(file) };
-          })) };
-        }
+      if (operation === 'zip' || operation === 'folder') {
+        const candidate = await invoke<Candidate | null>('manage_skills', { operation });
+        if (!candidate) return;
+        id = candidate.id;
+        operation = user === account() && await confirmSkill(candidate, false) ? 'import' : 'cancel';
       }
-      if (user !== account()) return;
-      const result = await invoke<{ skills: Skill[] }>('manage_skills', { operation, id, payload });
+      const result = await invoke<{ skills: Skill[] }>('manage_skills', { operation, id });
       if (user !== account()) return;
       skills = result.skills;
       loadedAccount = user;
-      status.textContent = operation === 'import' ? 'Skill importiert.' : '';
+      if (operation === 'import') status.textContent = t('skills.imported');
     } catch (error) {
-      if (user === account()) status.textContent = 'Skill-Anfrage fehlgeschlagen. ' + String(error);
+      const errors = { size: t('skills.size'), unsafe: t('skills.unsafe'), duplicate: t('skills.duplicate'),
+        manual: t('skills.manual'), manifest: t('skills.invalid'), write: t('skills.write') };
+      if (user === account()) status.textContent = Object.hasOwn(errors, String(error))
+        ? errors[String(error) as keyof typeof errors] : t('skills.loadError');
     } finally {
       pending = false;
       panel.querySelectorAll<HTMLButtonElement>('button').forEach(button => { button.disabled = false; });
@@ -176,13 +202,7 @@ export function setupSkills(settings: HTMLDialogElement, prompt: HTMLTextAreaEle
 
   settings.querySelector('[data-panel="skills"]')!.addEventListener('click', () => void request('list'));
   for (const kind of ['zip', 'folder']) {
-    const input = panel.querySelector<HTMLInputElement>(`[data-file="${kind}"]`)!;
-    panel.querySelector(`[data-import="${kind}"]`)!.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => {
-      const files = Array.from(input.files || []);
-      input.value = '';
-      if (files.length) void request('import', undefined, files);
-    });
+    panel.querySelector(`[data-import="${kind}"]`)!.addEventListener('click', () => void request(kind));
   }
   const showSkills = () => {
     activeIndex = 0;

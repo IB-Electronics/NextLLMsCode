@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.26"><img alt="Release v0.4.26" src="https://img.shields.io/badge/release-v0.4.26-ff7849?style=for-the-badge&logo=github"></a>
+  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.28"><img alt="Release v0.4.28" src="https://img.shields.io/badge/release-v0.4.28-ff7849?style=for-the-badge&logo=github"></a>
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-52cddd?style=for-the-badge&logo=tauri">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-282833?style=for-the-badge&logo=rust">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.26/NextLLMs-Code-0.4.26.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.28/NextLLMs-Code-0.4.28.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="#models-and-context">Models</a> &nbsp; · &nbsp;
   <a href="#skills">Skills</a> &nbsp; · &nbsp;
@@ -32,7 +32,7 @@
 
 ## Quick start
 
-1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.26)** with Microsoft Edge WebView2 installed.
+1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.28)** with Microsoft Edge WebView2 installed.
 2. **Choose a provider.** Sign in with a NextLLMs account that has Code access, or connect your own HTTPS gateway with an API key and model ID. Gateway requests go to your provider and may incur charges.
 3. **Open a project folder.** Select **Plan** and try the prompt below. Review the plan before switching to an editing mode.
 
@@ -42,7 +42,7 @@
 
 <img src="docs/images/model-context.png" width="100%" alt="Model menu grouped by provider beside a context window with sample input tokens and model capacity">
 
-<p align="center"><sub>Desktop v0.4.26 with sample models and usage data. Your selection depends on your plan and provider.</sub></p>
+<p align="center"><sub>Desktop v0.4.28 with sample models and usage data. Your selection depends on your plan and provider.</sub></p>
 
 **Switch models mid-conversation.** Search by name or browse by provider. The NextLLMs catalog includes GPT, Claude, Gemini, DeepSeek and Kimi models. Adjust reasoning effort on supported models, or connect an OpenAI Chat Completions or Anthropic Messages gateway.
 
@@ -50,11 +50,11 @@
 
 ## Skills
 
-Turn a recurring task into a slash command. If you already use Claude Code skills, you can import compatible `SKILL.md` packages into your NextLLMs account.
+Turn a recurring task into a slash command. If you already use Claude Code skills, you can import compatible `SKILL.md` packages into the desktop library on this computer. Use a slash command at the start of your message. The model receives the instructions when you invoke the skill. Python scripts run locally through the terminal approval flow.
 
-<img src="docs/images/skill-library.png" width="100%" alt="Skills settings with ZIP and folder import controls and two example slash commands">
+<img src="docs/images/skill-library.png" width="100%" alt="Local skills settings with folder and ZIP import, a toggle and remove icon">
 
-**Try the examples above.** Download or clone this repository. In **Settings → Skills → Import folder**, choose one of the folders below. You can also import a ZIP containing a single skill. Type `/` in chat to select an enabled command.
+**Try the examples above.** Download or clone this repository. In **Settings → Skills → Import folder**, choose one of the folders below. You can also import a ZIP containing a single skill. Type `/` at the start of a message to select an enabled command.
 
 | Example skill | Try it in chat |
 | --- | --- |
@@ -64,7 +64,7 @@ Turn a recurring task into a slash command. If you already use Claude Code skill
 <details>
 <summary><strong>What carries over from Claude Code?</strong></summary>
 
-The importer reads the Markdown instructions, name, description and invocation flags such as `disable-model-invocation` and `user-invocable`. Claude-specific hooks, agent, context and model settings are ignored. An `allowed-tools` entry does not grant tool permissions. Review the package before uploading it to your account.
+The importer reads the Markdown instructions, name, description and invocation flags such as `disable-model-invocation` and `user-invocable`. Claude-specific hooks, agent, context and model settings are ignored. An `allowed-tools` entry does not grant tool permissions. Review the package in the import dialog before saving it locally.
 
 </details>
 

@@ -5,6 +5,7 @@ mod attachments;
 mod auth;
 mod gateway;
 mod local_chats;
+mod skills;
 mod chat_storage;
 mod updater;
 mod subagents;
@@ -537,6 +538,7 @@ async fn run_agent_command(app: tauri::AppHandle, workspace: State<'_, Workspace
     } else {
         active_roots(&workspace, &active, &project_id)?
     };
+    let args = skills::resolve_args(&app, args)?;
     let running = running.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         agent::run_command(&roots, &running, action_id, program, args, reason, |root, executable, args| {
@@ -779,10 +781,11 @@ async fn clear_provider_key(access: State<'_, AccountAccess>) -> Result<auth::Pr
 }
 
 #[tauri::command]
-async fn manage_skills(access: State<'_, AccountAccess>, operation: String, id: Option<String>, payload: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+async fn manage_skills(app: tauri::AppHandle, access: State<'_, AccountAccess>, operation: String, id: Option<String>) -> Result<serde_json::Value, String> {
     require_code_access(&access)?;
-    if access.local_gateway.load(Ordering::Acquire) { return Err("NextLLMs-Konto-Skills sind im lokalen Gateway-Modus nicht verfügbar.".into()); }
-    tauri::async_runtime::spawn_blocking(move || auth::manage_skills(operation, id, payload)).await.map_err(|_| "Skill-Aktion fehlgeschlagen".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        skills::manage(&app, &operation, id.as_deref().unwrap_or_default()).map_err(String::from)
+    }).await.map_err(|_| "read".to_owned())?
 }
 
 #[tauri::command]
@@ -856,6 +859,10 @@ async fn send_message(
 ) -> Result<serde_json::Value, String> {
     let _ = (provider_preference, desktop_web_search);
     require_code_access(&access)?;
+    let mut content = content;
+    if !internal_continuation {
+        skills::apply(&app, &display_content, &mut content)?;
+    }
     if access.local_gateway.load(Ordering::Acquire) {
         return gateway::send(&app, &app.state::<gateway::Gateway>(), &app.state::<Attachments>(), gateway::Turn {
             id, stream_id, content, display: display_content, effort, attachments,

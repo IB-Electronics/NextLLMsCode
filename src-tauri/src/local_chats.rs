@@ -412,7 +412,7 @@ pub fn build_desktop_coding_system_prompt(content: &str) -> String {
            - Surgical edit: :::edit {{\"path\":\"relative/path\",\"find\":\"exact unique old text\",\"replacement\":\"new text\"}}\n\
              (`start` and `end` line numbers are optional in :::edit; `find` must match uniquely)\n\
            - Run command: :::run {{\"program\":\"npm\",\"args\":[\"install\"],\"reason\":\"Install dependencies\"}}\n\
-             (Only direct executables like npm, npx, node, tsc, vite, cargo, python, git — NEVER cmd, powershell, pwsh, bash, sh)\n\
+             (Python runs only on this computer through the local terminal. Never request a server sandbox. Only direct executables like npm, npx, node, tsc, vite, cargo, python, git — NEVER cmd, powershell, pwsh, bash, sh)\n\
            - Task checklist (max 6 tasks): :::steps [{{\"title\":\"Task title\",\"status\":\"done\"|\"in_progress\"|\"pending\"}}]\n\
              :::\n\
              (Use :::steps in Plan Mode to create a max-6-task checklist, and update statuses while implementing)\n\
@@ -641,7 +641,7 @@ impl LocalChats {
         app: tauri::AppHandle,
         id: String,
         stream_id: String,
-        content: String,
+        mut content: String,
         display_content: String,
         model: String,
         effort: String,
@@ -670,6 +670,13 @@ impl LocalChats {
         let api_messages = {
             let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
             let mut chat = read_chat(&app, &owner, &id)?;
+            // Tool follow-ups only carry tool output. Reapply the explicit command from
+            // this turn, since local instructions are excluded from visible history.
+            if internal_continuation {
+                if let Some(user) = chat.messages.iter().rev().find(|m| m.role == "user" && !m.internal) {
+                    crate::skills::apply(&app, &user.content, &mut content)?;
+                }
+            }
             let now = now_ms();
             if chat.title == "Neuer Chat" && !display_content.trim().is_empty() && !internal_continuation {
                 let first_line: String = display_content
