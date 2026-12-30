@@ -2322,15 +2322,6 @@ function savePins(): boolean {
   try { localStorage.setItem(pinStorageKey(), JSON.stringify(pinnedIds)); return true; }
   catch { showError('Anheften konnte nicht gespeichert werden.'); return false; }
 }
-function setPinned(id: string, pinned: boolean) {
-  if (!pinAccount || busy) return;
-  const previous = [...pinnedIds];
-  pinnedIds = pinned ? [...pinnedIds.filter(item => item !== id), id] : pinnedIds.filter(item => item !== id);
-  if (!savePins()) { pinnedIds = previous; return; }
-  if (pinned) { pinnedChats.hidden = false; element('#togglePinned').setAttribute('aria-expanded', 'true'); }
-  if (pinned) showPinTip();
-  void refreshChats();
-}
 const pinTip = element<HTMLElement>('#pinTip');
 function showPinTip() {
   try { pinTip.hidden = localStorage.getItem(`nextllms-code:pin-tip-dismissed:${encodeURIComponent(pinAccount)}`) === '1'; }
@@ -4666,6 +4657,7 @@ document.addEventListener('pointerdown', event => {
 });
 element('.sidebar-scroll').addEventListener('scroll', () => closeChatMenu?.());
 window.addEventListener('resize', () => closeChatMenu?.());
+let duplicatingChat = false;
 async function refreshChats(): Promise<Chat[]> {
   try {
     closeChatMenu?.();
@@ -4713,95 +4705,49 @@ async function refreshChats(): Promise<Chat[]> {
       const remove = document.createElement('button'); remove.className = 'chat-delete icon-button'; remove.innerHTML = '<span class="more-dots" aria-hidden="true">•••</span>'; remove.setAttribute('aria-label', `Optionen für ${chat.title}`); remove.setAttribute('aria-haspopup', 'menu'); remove.setAttribute('aria-expanded', 'false');
       remove.disabled = chat.id === runningChatId;
       const menu = document.createElement('div'); menu.className = 'chat-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
-      const deleteAction = document.createElement('button'); deleteAction.type = 'button'; deleteAction.setAttribute('role', 'menuitem'); deleteAction.className = 'chat-menu-delete'; deleteAction.textContent = 'Löschen';
-      const addAction = (label: string, hint: string | undefined, onClick: () => void) => {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'chat-menu-item'; button.setAttribute('role', 'menuitem');
+      const deleteAction = document.createElement('button'); deleteAction.type = 'button'; deleteAction.setAttribute('role', 'menuitem'); deleteAction.className = 'chat-menu-delete'; deleteAction.textContent = t('sidebar.deleteChat');
+      const addAction = (label: string, onClick: () => void) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chat-menu-item';
+        button.setAttribute('role', 'menuitem');
         button.textContent = label;
-        if (hint === '›') button.insertAdjacentHTML('beforeend', icon('chevron'));
-        else if (hint) { const key = document.createElement('span'); key.textContent = hint; button.append(key); }
         button.addEventListener('click', () => { closeMenu(); onClick(); });
         menu.append(button);
       };
       const separator = () => { const line = document.createElement('div'); line.className = 'context-separator'; menu.append(line); };
-      addAction('Im Browser öffnen', '›', () => {
-        void invoke('open_external_url', { url: 'https://nextllms.de/chat' }).catch(showError);
-      });
-      separator();
-      const isPinned = pinnedIds.includes(chat.id);
-      const pinAction = document.createElement('button'); pinAction.type = 'button'; pinAction.className = 'chat-menu-item'; pinAction.setAttribute('role', 'menuitem');
-      pinAction.disabled = !pinAccount || !!group;
-      pinAction.append(document.createTextNode(isPinned ? 'Von Angepinnt lösen' : 'Anpinnen'));
-      const pinShortcut = document.createElement('span'); pinShortcut.textContent = 'P'; pinAction.append(pinShortcut);
-      pinAction.addEventListener('click', () => { closeMenu(); setPinned(chat.id, !isPinned); });
-      menu.append(pinAction);
-      const isUnread = unreadSet.has(chat.id);
-      addAction(isUnread ? 'Als gelesen markieren' : 'Als ungelesen markieren', 'U', () => {
-        const set = loadIdSet('nextllms-code:unread');
-        if (isUnread) set.delete(chat.id); else set.add(chat.id);
-        saveIdSet('nextllms-code:unread', set);
-        void refreshChats();
-      });
-      addAction('Umbenennen', 'R', () => {
+      addAction(t('sidebar.renameChat'), () => {
         const nextTitle = window.prompt('Neuer Name für diese Sitzung:', chat.title || 'Chat');
         if (nextTitle !== null) {
           saveTitleOverride(chat.id, nextTitle);
           void refreshChats();
         }
       });
-      addAction('Fork', 'F', () => {
+      addAction(t('sidebar.duplicateChat'), () => {
+        if (duplicatingChat) return;
+        const account = pinAccount;
+        const navigation = chatNavigation;
+        duplicatingChat = true;
         void (async () => {
           try {
-            const loaded = await invoke<{ chat: Chat }>('get_chat', { id: chat.id });
-            const summaryLines = (loaded.chat.messages || []).slice(-6).map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 350)}`).join('\n\n');
-            startChat(chatProjects.get(chat.id) || '');
-            prompt.value = `Fortsetzung (Fork) von "${chat.title}":\n\n${summaryLines}\n\nNächster Schritt: `;
-            updatePrompt();
-            prompt.focus();
-          } catch (error) { showError(error); }
-        })();
-      });
-      addAction('Als Markdown exportieren', undefined, () => {
-        void (async () => {
-          try {
-            const loaded = await invoke<{ chat: Chat }>('get_chat', { id: chat.id });
-            const md = `# ${chat.title}\n\n` + (loaded.chat.messages || []).map(m => `## ${m.role === 'user' ? 'Du' : 'NextLLMs Code'}\n\n${m.content}`).join('\n\n---\n\n');
-            const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${(chat.title || 'chat').replace(/[^a-zA-Z0-9_-]+/g, '_')}.md`;
-            a.click();
-            URL.revokeObjectURL(url);
-          } catch (error) { showError(error); }
+            const copy = await invoke<{ id: string }>('duplicate_chat', { id: chat.id });
+            if (!signedIn || account !== pinAccount) return;
+            const projectId = chatProjects.get(chat.id);
+            if (projectId) {
+              chatProjects.set(copy.id, projectId);
+              saveChatProjects();
+            }
+            if (titleOverrides[chat.id]) saveTitleOverride(copy.id, titleOverrides[chat.id]);
+            if (navigation === chatNavigation) await openChat(copy.id);
+            else await refreshChats();
+          } catch (error) {
+            if (account === pinAccount) showError(error);
+          } finally {
+            duplicatingChat = false;
+          }
         })();
       });
       separator();
-      const currentAssignedProjectId = chatProjects.get(chat.id) || '';
-      for (const proj of knownProjects) {
-        if (proj.id === currentAssignedProjectId) continue;
-        addAction(`In Projekt „${proj.name}“ verschieben`, '📁', () => {
-          void moveChatToDestination(chat.id, { type: 'project', projectId: proj.id, projectName: proj.name }, chat.title || 'Chat');
-        });
-      }
-      if (currentAssignedProjectId) {
-        addAction('Aus Projekt entfernen', undefined, () => {
-          void moveChatToDestination(chat.id, { type: 'recent' }, chat.title || 'Chat');
-        });
-      } else {
-        const sectionAction = document.createElement('button'); sectionAction.type = 'button'; sectionAction.className = 'chat-menu-item'; sectionAction.setAttribute('role', 'menuitem');
-        sectionAction.textContent = isPinned ? 'Zu Letzte Elemente verschieben' : 'Zu Angepinnt verschieben';
-        sectionAction.disabled = !pinAccount;
-        sectionAction.addEventListener('click', () => { closeMenu(); void moveChatToDestination(chat.id, isPinned ? { type: 'recent' } : { type: 'pinned' }, chat.title || 'Chat'); });
-        menu.append(sectionAction);
-      }
-      separator();
-      addAction('Archivieren', 'A', () => {
-        const set = loadIdSet('nextllms-code:archived');
-        set.add(chat.id);
-        saveIdSet('nextllms-code:archived', set);
-        if (activeChatId === chat.id) startChat(chatProjectId);
-        void refreshChats();
-      });
       menu.append(deleteAction);
       const confirmation = document.createElement('dialog'); confirmation.className = 'delete-dialog'; confirmation.setAttribute('aria-labelledby', `delete-title-${chat.id}`);
       const title = document.createElement('h2'); title.id = `delete-title-${chat.id}`; title.textContent = 'Sitzung löschen?';
@@ -4851,7 +4797,6 @@ async function refreshChats(): Promise<Chat[]> {
       });
       menu.addEventListener('keydown', event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); remove.focus(); }
-        else if (event.key.toLowerCase() === 'p' && !event.ctrlKey && !event.metaKey && !event.altKey && !pinAction.disabled) { event.preventDefault(); pinAction.click(); }
       });
       actions.append(remove, menu);
       const indicator = document.createElement('span');

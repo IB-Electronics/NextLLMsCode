@@ -558,6 +558,18 @@ impl LocalChats {
         Ok(json!({ "chat": chat }))
     }
 
+    pub fn duplicate(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
+        let owner = self.owner()?;
+        let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
+        let mut copy = read_chat(app, &owner, id)?;
+        let now = now_ms();
+        copy.id = random_id();
+        copy.created_at = now;
+        copy.updated_at = now;
+        write_chat(app, &owner, &copy)?;
+        Ok(json!({ "id": copy.id }))
+    }
+
     pub fn get(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;

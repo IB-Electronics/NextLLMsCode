@@ -306,6 +306,17 @@ impl Gateway {
         })
     }
 
+    pub fn duplicate(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
+        self.chats(app, true, |chats| {
+            let mut copy = chats.iter().find(|chat| chat.id == id).cloned()
+                .ok_or("Lokaler Chat nicht gefunden")?;
+            copy.id = token();
+            let response = json!({ "id": copy.id });
+            chats.push(copy);
+            Ok(response)
+        })
+    }
+
     fn load(&self, app: &tauri::AppHandle, id: &str) -> Result<Chat, String> {
         self.chats(app, false, |chats| {
             chats

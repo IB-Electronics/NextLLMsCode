@@ -818,6 +818,19 @@ async fn create_chat(app: tauri::AppHandle, access: State<'_, AccountAccess>) ->
 }
 
 #[tauri::command]
+async fn duplicate_chat(app: tauri::AppHandle, access: State<'_, AccountAccess>, id: String) -> Result<serde_json::Value, String> {
+    require_code_access(&access)?;
+    let local = access.local_gateway.load(Ordering::Acquire);
+    tauri::async_runtime::spawn_blocking(move || {
+        if local {
+            app.state::<gateway::Gateway>().duplicate(&app, &id)
+        } else {
+            app.state::<local_chats::LocalChats>().duplicate(&app, &id)
+        }
+    }).await.map_err(|_| "Chat konnte nicht dupliziert werden".to_string())?
+}
+
+#[tauri::command]
 async fn get_chat(app: tauri::AppHandle, access: State<'_, AccountAccess>, id: String) -> Result<serde_json::Value, String> {
     require_code_access(&access)?;
     let local = access.local_gateway.load(Ordering::Acquire);
@@ -1297,6 +1310,7 @@ fn main() {
             context_window,
             list_chats,
             create_chat,
+            duplicate_chat,
             get_chat,
             read_chat_workspace_file,
             delete_chat,
