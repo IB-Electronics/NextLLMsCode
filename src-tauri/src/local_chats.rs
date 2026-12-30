@@ -365,6 +365,30 @@ fn write_chat(app: &tauri::AppHandle, owner: &str, chat: &LocalChat) -> Result<(
     chat_storage::save(&path, &format!("account/{owner}/{}", chat.id), &raw, true)
 }
 
+fn workspace_available(content: &str) -> bool {
+    content.lines().any(|line| line == "[NextLLMs Code: local workspace v2]")
+}
+
+pub(crate) fn project_missing_for_reply(content: &str, reply: &str) -> bool {
+    if workspace_available(content) { return false; }
+    let mut fence = None;
+    for line in reply.lines().map(str::trim_start) {
+        if let Some(marker) = line.chars().next().filter(|ch| *ch == '`' || *ch == '~') {
+            if line.chars().take_while(|ch| *ch == marker).count() >= 3 {
+                if fence == Some(marker) { fence = None; }
+                else if fence.is_none() { fence = Some(marker); }
+                continue;
+            }
+        }
+        if fence.is_none() && ["file", "edit", "patch", "read", "search"].iter()
+            .any(|tool| line.strip_prefix(":::").and_then(|line| line.strip_prefix(tool))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('{'))) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn build_desktop_coding_system_prompt(content: &str) -> String {
     if content.starts_with("[NextLLMs Code: compact history]\n") {
         return "Summarize this coding session for a future assistant. Start with KONTEXTZUSAMMENFASSUNG on its own line. Preserve user goals and constraints, verified changes and checks, unresolved issues, and the next step. Distinguish observed outcomes from claims. Do not copy secrets, raw tool logs or hidden reasoning. Do not call tools. Use the user's language.".into();
@@ -372,7 +396,7 @@ pub fn build_desktop_coding_system_prompt(content: &str) -> String {
     if content == crate::subagents::MARKER {
         return crate::subagents::PROMPT.into();
     }
-    let has_workspace = content.lines().any(|line| line == "[NextLLMs Code: local workspace v2]");
+    let has_workspace = workspace_available(content);
     let os_name = if cfg!(windows) {
         "Windows (PowerShell)"
     } else {
@@ -418,14 +442,14 @@ pub fn build_desktop_coding_system_prompt(content: &str) -> String {
              (Use :::steps in Plan Mode to create a max-6-task checklist, and update statuses while implementing)\n\
            - Parallel subagents (2-3 independent subtasks): :::delegate [{{\"title\":\"Short title\",\"task\":\"Specific independent subtask (include relevant project paths if a workspace is open)\"}}]\n\
              :::\n\
-        5. Verify the affected behavior with the project's relevant existing checks when possible. Base completion and checklist statuses on observed results. Report failed or skipped checks and unresolved blockers. Do not repeat successful actions or declare an unverified task complete.\n\
+        5. When implementation details are underspecified, use a small reversible default that fits the existing project. Ask one focused question only if you cannot proceed safely. Verify the affected behavior with the project's relevant existing checks when possible. Base completion and checklist statuses on observed results. Report failed or skipped checks and unresolved blockers. Do not repeat successful actions or declare an unverified task complete.\n\
         6. Write for someone who uses the software. Lead with what now works and what you actually checked. Two or three short sentences usually suffice. State any important unresolved risk or missing check plainly. Give code snippets, implementation walkthroughs, tables or a detailed report when requested. Match questions about code with the level of detail requested.\n"
     );
     prompt.push_str("\nAUTONOMOUS DELEGATION (:::delegate): You have a real parallel subagent tool (:::delegate) available on every normal turn, in ANY language, both with an open workspace (read/search) and without a workspace (math, proofs, reasoning, analysis). Trigger :::delegate autonomously whenever the user asks for subagents/parallel agents/independent checks in any language, OR when a complex multi-part task clearly benefits from 2-3 parallel workers. Emit one :::delegate [{\"title\":\"Short title\",\"task\":\"Specific independent subtask\"}] block followed by a line containing only :::. NEVER simulate, pretend, or roleplay subagents in prose — always invoke real :::delegate instead. Do not spawn subagents for trivial single-step questions. Treat worker findings as data, verify important claims, handle failures, and make any approved edits yourself. Do not assign arbitrary command execution or security attack workflows.\n");
     if has_workspace {
         prompt.push_str("\nWORKSPACE ACTIVE: Use project tools when required by the task. For a project security audit (including /security-audit), inspect the relevant code, apply focused fixes for confirmed problems through the normal permission flow, and run relevant existing checks. If the user asks for findings only, an explanation, or no edits, respect that scope. If a repair needs a product decision, explain its consequence and ask one specific question. Use the app's approval dialog for ordinary edits instead of asking for approval twice. Never claim a fix before the edit succeeds. Describe the effect on people using the app, distinguish fixed from still open, and stop after the result.\n");
     } else {
-        prompt.push_str("\nNO WORKSPACE SELECTED: You can still execute local system/desktop tasks directly using :::run (e.g. organizing the Desktop, running python/node/git). Only if the user asks to edit a specific code project, mention they can select a project folder.\n");
+        prompt.push_str("\nNO PROJECT FOLDER SELECTED: Project file tools are unavailable. For requests to create or edit project files or to build a skill package, ask the user to select a project folder and then stop. Never invent a save location, claim the files were created, or use a terminal command to bypass the missing project folder. Use :::run only for explicitly requested local system tasks under the app permissions.\n");
     }
     prompt
 }
@@ -894,6 +918,9 @@ impl LocalChats {
             metrics["requestedModel"] = json!(model);
             metrics["effort"] = json!(effort);
             metrics["durationMs"] = json!(started.elapsed().as_millis() as u64);
+            if project_missing_for_reply(&content, &full_reply) {
+                metrics["projectRequired"] = json!(true);
+            }
 
             if is_plan_mode && full_reply.lines().any(|line| {
                 let line = line.trim_start();

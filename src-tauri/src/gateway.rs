@@ -690,7 +690,10 @@ pub async fn send(
         registration,
     )
     .await;
-    let metrics = json!({ "requestedModel": profile.config.model, "effort": turn.effort, "durationMs": started.elapsed().as_millis() as u64 });
+    let mut metrics = json!({ "requestedModel": profile.config.model, "effort": turn.effort, "durationMs": started.elapsed().as_millis() as u64 });
+    if crate::local_chats::project_missing_for_reply(&turn.content, &rendered) {
+        metrics["projectRequired"] = json!(true);
+    }
     let persisted = if accepted {
         if matches!(&result, Ok(Ok(()))) && !rendered.is_empty() {
             let context = json!(rendered);

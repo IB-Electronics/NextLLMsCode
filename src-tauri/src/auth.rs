@@ -304,9 +304,22 @@ pub fn load_session(_code: bool) -> Result<Session, String> {
     session_with_token(&token, true)
 }
 
-pub fn load_quota() -> Result<serde_json::Value, String> {
-    let token = secret()?.get_password().map_err(|_| "Nicht angemeldet")?;
+fn has_quota_values(daily: &serde_json::Value) -> bool {
+    daily["creditsUnlimited"].as_bool() == Some(true)
+        || (daily["creditsLimit"].as_f64().is_some_and(|limit| limit > 0.0)
+            && (daily["creditsRemainingLive"].is_number() || daily["creditsRemaining"].is_number()))
+}
+
+pub fn load_quota(verify: bool) -> Result<serde_json::Value, String> {
+    let token = bearer_token()?;
+    // The lightweight desktop session can return an unverified billing snapshot.
+    // The full Code session refreshes billing on the existing server.
     let session = session_with_token(&token, false)?;
+    let session = if verify && !has_quota_values(&session.user["usage"]["daily"]) {
+        session_with_token(&token, true)?
+    } else {
+        session
+    };
     Ok(serde_json::json!({
         "accountId": session.user["id"],
         "daily": session.user["usage"]["daily"],

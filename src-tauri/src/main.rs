@@ -720,8 +720,8 @@ async fn load_session(app: tauri::AppHandle, access: State<'_, AccountAccess>, c
 }
 
 #[tauri::command]
-async fn load_quota() -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(auth::load_quota)
+async fn load_quota(verify: Option<bool>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || auth::load_quota(verify.unwrap_or(false)))
         .await
         .map_err(|_| "Kontingent konnte nicht geladen werden".to_string())?
 }

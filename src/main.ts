@@ -31,11 +31,11 @@ type PendingFolder = { id: number; name: string; path: string };
 type Model = { id: string; name: string; reasoning: { efforts: string[]; reasoningGuaranteed?: boolean }; gateway?: boolean };
 type ProviderPreference = 'auto' | 'openrouter' | 'cheaperinference' | 'gateway';
 type ProviderSettings = { providerPreference: ProviderPreference; gateway: { format: 'openai' | 'anthropic'; url: string; model: string; modelId: string; authMethod: 'bearer' | 'x-api-key' | 'header'; authHeaderName: string; hasKey: boolean } };
-type DailyQuota = { creditsRemainingLive?: number | null; creditsRemaining?: number; creditsLimit?: number; creditsUnlimited?: boolean };
+type DailyQuota = { snapshotAt?: number; date?: string; creditsRemainingLive?: number | null; creditsRemaining?: number; creditsLimit?: number; creditsUnlimited?: boolean };
 type Session = { user: { id?: string; displayName?: string; email?: string; plan?: string; avatarDataUrl?: string; profile?: { avatarDataUrl?: string; nickname?: string }; preferences?: { workspaceHue?: string }; usage?: { daily?: DailyQuota } }; models: Model[]; codeAccess: boolean; localGateway?: boolean };
 type ServerToolRun = { id?: string; key?: string; run?: string; done?: string; error?: string; status?: string };
 type ServerPythonRun = { id?: string; label?: string; title?: string; skill?: string; code?: string; stdout?: string; stderr?: string; result?: string; error?: string; status?: string };
-type ResponseMetrics = { model?: string; requestedModel?: string; effort?: string; durationMs?: number; inputTokens?: number; outputTokens?: number; costUsd?: number };
+type ResponseMetrics = { projectRequired?: boolean; model?: string; requestedModel?: string; effort?: string; durationMs?: number; inputTokens?: number; outputTokens?: number; costUsd?: number };
 type ChatMessage = { responseMetrics?: ResponseMetrics;  id?: string; role: string; content: string; createdAt?: number; attachmentNames?: string[]; files?: { id: string; name: string; path?: string; source?: string; size?: number; mime?: string }[]; toolRuns?: ServerToolRun[]; pythonRuns?: ServerPythonRun[] };
 type Chat = { id: string; title: string; messages?: ChatMessage[]; isGenerating?: boolean };
 const recoveredChatTitles = new Map<string, string>();
@@ -789,12 +789,27 @@ function recordSearchActivity(events: HTMLElement, projectId: string, query: str
   row.append(hits);
 }
 
-function renderPlanChecklist(container: HTMLElement, items: StepItem[], existing?: HTMLElement | null): HTMLElement {
-  const box = existing && existing.isConnected ? existing : document.createElement('div');
+function renderPlanChecklist(container: HTMLElement, items: StepItem[], existing?: HTMLDetailsElement | null, expanded = true): HTMLDetailsElement {
+  const box = existing ?? document.createElement('details');
   box.className = 'plan-checklist-box';
-  box.replaceChildren();
+  if (!existing) box.open = expanded;
+  const summary = document.createElement('summary');
+  const label = document.createElement('strong');
+  label.dataset.i18n = 'chat.progress';
+  label.textContent = t('chat.progress');
+  const done = items.filter(item => item.status === 'done').length;
+  const count = document.createElement('span');
+  count.textContent = `${done} / ${items.length}`;
+  count.className = 'plan-checklist-count';
+  summary.append(label, count);
+  const bar = document.createElement('progress');
+  bar.max = items.length;
+  bar.value = done;
+  bar.setAttribute('aria-label', t('chat.progress'));
+  const list = document.createElement('ul');
+  list.className = 'plan-checklist-list';
   for (const item of items.slice(0, 6)) {
-    const row = document.createElement('div');
+    const row = document.createElement('li');
     row.className = `plan-checklist-item is-${item.status}`;
     const glyph = document.createElement('span');
     glyph.className = 'plan-checklist-icon';
@@ -808,11 +823,16 @@ function renderPlanChecklist(container: HTMLElement, items: StepItem[], existing
     const label = document.createElement('span');
     label.className = 'plan-checklist-title';
     label.textContent = item.title;
-    row.append(glyph, label);
-    box.append(row);
+    const status = document.createElement('span');
+    const statusKey = `chat.activity.${item.status}` as const;
+    status.className = 'sr-only';
+    status.textContent = t(statusKey);
+    status.dataset.i18n = statusKey;
+    row.append(glyph, label, status);
+    list.append(row);
   }
+  box.replaceChildren(summary, bar, list);
   if (!box.parentElement) container.append(box);
-  else container.append(box);
   return box;
 }
 
@@ -1560,9 +1580,11 @@ settingsDialog.innerHTML = `<div class="settings-head"><strong id="settingsTitle
 setupSkills(settingsDialog, element<HTMLTextAreaElement>('#prompt'), () => pinAccount);
 const usageRingBtn = element<HTMLButtonElement>('#usageRingBtn');
 const usagePopover = element<HTMLElement>('#usagePopover');
+settingsDialog.querySelector('[data-panel="usage"]')?.addEventListener('click', () => refreshQuota());
 function setUsagePopover(open: boolean) {
   usagePopover.hidden = !open;
   usageRingBtn.setAttribute('aria-expanded', String(open));
+  if (open) refreshQuota();
 }
 usageRingBtn.addEventListener('click', event => {
   event.stopPropagation();
@@ -3141,7 +3163,16 @@ function renderSession(account: Session | null) {
   element('#authButton').textContent = session ? 'Abmelden' : 'Anmelden';
   const planRaw = (account?.user?.plan || '').trim();
   element('#usagePopoverPlan').textContent = !signedIn ? '—' : planRaw ? planRaw.charAt(0).toUpperCase() + planRaw.slice(1) : 'Standard';
-  renderQuota(session?.user.usage?.daily);
+  if (accountChanged || !session || localGateway) {
+    quotaEpoch++;
+    currentQuota = undefined;
+    quotaRequest = undefined;
+    lastQuotaRequest = 0;
+    lastQuotaVerification = 0;
+  }
+  acceptQuota(session?.user.usage?.daily);
+  renderQuota(currentQuota);
+  if (session && (accountChanged || !currentQuota)) refreshQuota();
   if (session) { void refreshProjects(accountChanged); void refreshContextWindow(); }
   else if (!account) { settingsDialog.close(); showEditor(false); codeEditor?.clear(); activeProjectId = ''; knownProjects = []; renderProjectSwitcher(); gitStatusRequest++; gitStatusByPath.clear(); gitStatusLoadedProject = ''; element<HTMLButtonElement>('#gitRefresh').disabled = true; element<HTMLDetailsElement>('#gitStatus').hidden = true; element<HTMLElement>('#gitSummary').textContent = 'Git-Status nicht geladen'; element<HTMLUListElement>('#gitEntries').replaceChildren(); prompt.value = ''; updatePrompt(); toggleWorkspaceSearch(false); for (const file of attachments) void invoke('remove_attachment', { id: file.id }).catch(() => {}); attachments = []; renderAttachments(); element('#chatList').replaceChildren(); pinnedChats.replaceChildren(); projectsNav.replaceChildren(); tree.replaceChildren(); ++epoch; selectedFile = ''; sharedFile = ''; renderContext(); element<HTMLButtonElement>('#attachContext').disabled = true; element('#projectName').textContent = 'Kein Projekt geöffnet'; workspaceCaption.textContent = ''; element('#fileTitle').textContent = 'Vorschau'; element('#messages').replaceChildren(); element('#messages').hidden = true; element('#empty').hidden = false; activeChatId = ''; renderFavorites(); updateProjectFeatureButtons(); }
 }
@@ -3157,7 +3188,7 @@ function renderQuota(daily?: DailyQuota) {
       : null;
   const quotaText = localGateway ? t('usage.customApi') : !signedIn ? t('usage.signIn')
     : daily?.creditsUnlimited ? t('usage.unlimited')
-      : pct !== null ? t('usage.percent', { percent: pct }) : t('usage.unavailable');
+      : pct !== null ? t('usage.percent', { percent: pct }) : t(quotaRequest ? 'usage.loading' : 'usage.unavailable');
   const quotaEl = document.getElementById('quota');
   if (quotaEl) quotaEl.textContent = quotaText;
   const settingsQuota = element('#settingsQuota');
@@ -3176,38 +3207,66 @@ function renderQuota(daily?: DailyQuota) {
     arc.setAttribute('stroke-dashoffset', (circumference * (1 - ratio)).toFixed(2));
     arc.classList.toggle('is-low', pct !== null && pct <= 15 && !daily?.creditsUnlimited);
   }
-  element('#usagePopoverSource').textContent = `Nutzungsquelle: ${localGateway ? 'Eigenes Gateway' : 'Enthaltenes Kontingent'}`;
-  element('#usagePopoverDaily').textContent = !signedIn ? '—' : daily?.creditsUnlimited ? 'Unbegrenzt' : pct !== null ? `Noch ${pct} %` : '—';
+  element('#usagePopoverSource').textContent = t(localGateway ? 'usage.gatewaySource' : 'usage.source');
+  element('#usagePopoverDaily').textContent = !signedIn ? '—' : daily?.creditsUnlimited ? t('usage.unlimited') : pct !== null ? t('usage.remainingPercent', { percent: pct }) : quotaText;
   element('#usagePopoverCredits').textContent = !signedIn
     ? '—'
     : daily?.creditsUnlimited
-      ? 'Unbegrenzt'
+      ? t('usage.unlimited')
       : typeof remaining === 'number' && typeof limit === 'number'
         ? `${Math.max(0, Math.ceil(remaining))} / ${Math.max(0, Math.round(limit))}`
         : '—';
 }
 
+let currentQuota: DailyQuota | undefined;
+let quotaEpoch = 0;
 let quotaRequest: Promise<void> | undefined;
 let lastQuotaRequest = 0;
+let lastQuotaVerification = 0;
+
+function acceptQuota(daily?: DailyQuota | null) {
+  if (!daily || localGateway || !signedIn) return;
+  if (currentQuota?.snapshotAt && daily.snapshotAt && daily.snapshotAt < currentQuota.snapshotAt) return;
+  if (currentQuota?.date && daily.date && daily.date !== currentQuota.date) currentQuota = undefined;
+  const remaining = daily.creditsRemainingLive ?? daily.creditsRemaining;
+  if (daily.creditsUnlimited || (typeof daily.creditsLimit === 'number' && daily.creditsLimit > 0 && typeof remaining === 'number')) {
+    currentQuota = daily;
+  }
+}
+
 function refreshQuota(afterRun = false): void {
   if (!signedIn || localGateway || signingOut || !pinAccount) return;
   const accountId = pinAccount;
+  const epoch = quotaEpoch;
   if (quotaRequest) {
     if (afterRun) void quotaRequest.then(() => {
-      if (pinAccount === accountId) refreshQuota();
+      if (quotaEpoch === epoch) refreshQuota();
     });
     return;
   }
   lastQuotaRequest = Date.now();
-  quotaRequest = invoke<{ accountId: string; daily: DailyQuota | null }>('load_quota')
+  // Only trigger a billing refresh for missing values, with a cooldown.
+  const verify = !currentQuota && lastQuotaRequest - lastQuotaVerification >= 45_000;
+  if (verify) lastQuotaVerification = lastQuotaRequest;
+  quotaRequest = invoke<{ accountId: string; daily: DailyQuota | null }>('load_quota', { verify })
     .then(({ accountId: responseAccount, daily }) => {
-      if (signedIn && !signingOut && !localGateway && pinAccount === accountId && responseAccount === accountId && daily) renderQuota(daily);
-    }).catch(() => {}).finally(() => { quotaRequest = undefined; });
+      if (quotaEpoch === epoch && pinAccount === accountId && responseAccount === accountId && !signingOut) acceptQuota(daily);
+    }).catch(() => {}).finally(() => {
+      if (quotaEpoch !== epoch) return;
+      quotaRequest = undefined;
+      renderQuota(currentQuota);
+    });
+  if (!currentQuota) renderQuota(currentQuota);
 }
 
+function refreshQuotaOnReturn() {
+  if (!document.hidden && Date.now() - lastQuotaRequest >= (currentQuota ? 5_000 : 1_000)) refreshQuota();
+}
+window.addEventListener('focus', refreshQuotaOnReturn);
+document.addEventListener('visibilitychange', refreshQuotaOnReturn);
 window.setInterval(() => {
   if (document.hidden && !busy && !runningChatId) return;
-  const intervalMs = (busy || runningChatId) ? 4_000 : 15_000;
+  const intervalMs = busy || runningChatId || !currentQuota ? 4_000 : 15_000;
   if (Date.now() - lastQuotaRequest >= intervalMs) refreshQuota();
 }, 4_000);
 
@@ -3425,7 +3484,8 @@ function atTranscriptEnd() {
 }
 function scrollToEnd() { transcript.scrollTop = transcript.scrollHeight; }
 function appendToolDetails(container: HTMLElement, actions: ReturnType<typeof parseAgentReply>['actions']) {
-  if (!actions.length) return;
+  const toolActions = actions.filter(action => action.type !== 'steps');
+  if (!toolActions.length) return;
   const details = document.createElement('details');
   details.className = 'agent-tool-details';
   const heading = document.createElement('summary');
@@ -3433,7 +3493,7 @@ function appendToolDetails(container: HTMLElement, actions: ReturnType<typeof pa
   heading.dataset.i18n = 'chat.toolDetails';
   const count = document.createElement('span');
   count.className = 'agent-tool-count';
-  count.textContent = String(actions.length);
+  count.textContent = String(toolActions.length);
   const title = document.createElement('span');
   title.textContent = heading.textContent;
   title.dataset.i18n = 'chat.toolDetails';
@@ -3446,30 +3506,22 @@ function appendToolDetails(container: HTMLElement, actions: ReturnType<typeof pa
     run: 'run', delegate: 'delegate', steps: 'steps',
   } as const;
 
-  for (const action of actions) {
+  for (const action of toolActions) {
     const card = document.createElement('li');
     const label = document.createElement('strong');
     const key = `chat.activity.${labels[action.type]}` as const;
     label.textContent = t(key);
     label.dataset.i18n = key;
     card.append(label);
-    if (action.type === 'steps' || action.type === 'delegate') {
+    if (action.type === 'delegate') {
       const tasks = document.createElement('ul');
       tasks.className = 'agent-tool-tasks';
-      const items = action.type === 'steps' ? action.items : action.tasks;
+      const items = action.tasks;
       for (const item of items) {
         const row = document.createElement('li');
         const name = document.createElement('span');
         name.textContent = item.title;
         row.append(name);
-        if ('status' in item && (item.status === 'done' || item.status === 'in_progress' || item.status === 'pending')) {
-          const status = document.createElement('small');
-          const statusKey = `chat.activity.${item.status}` as const;
-          status.className = `agent-step-state is-${item.status}`;
-          status.textContent = t(statusKey);
-          status.dataset.i18n = statusKey;
-          row.append(status);
-        }
         tasks.append(row);
       }
       card.append(tasks);
@@ -3615,6 +3667,26 @@ function recordChatSettingChange(label: string) {
   messages.hidden = false; messages.append(settingChangeNode(change));
   if (follow) scrollToEnd();
 }
+function renderProjectRequired(container: HTMLElement) {
+  container.replaceChildren();
+  const notice = document.createElement('div');
+  notice.className = 'agent-project-required';
+  const text = document.createElement('p');
+  text.dataset.i18n = 'chat.projectRequired';
+  text.textContent = t('chat.projectRequired');
+  const select = document.createElement('button');
+  select.type = 'button';
+  select.className = 'approve-plan-button';
+  select.dataset.i18n = 'chat.chooseProject';
+  select.textContent = t('chat.chooseProject');
+  select.addEventListener('click', () => {
+    composerProjectButton.click();
+    composerProjectButton.focus();
+  });
+  notice.append(text, select);
+  container.append(notice);
+}
+
 function chatMessage(role: string, content = '', files: Attachment[] = [], saved?: ChatMessage, metrics?: ResponseMetrics[]) {
   const node = document.createElement('article');
   const messageChatId = activeChatId;
@@ -3629,7 +3701,8 @@ function chatMessage(role: string, content = '', files: Attachment[] = [], saved
     const reply = parseAgentReply(content);
     const replyTextWrap = document.createElement('div');
     replyTextWrap.className = 'assistant-reply-text';
-    renderAssistantReply(replyTextWrap, reply.visible);
+    if (saved?.responseMetrics?.projectRequired) renderProjectRequired(replyTextWrap);
+    else renderAssistantReply(replyTextWrap, reply.visible);
     body.append(replyTextWrap);
     const workspaceFiles = (saved?.files || []).filter(file => file.source === 'workspace' && (file.path || file.name));
     if (workspaceFiles.length) {
@@ -3774,9 +3847,9 @@ function chatMessage(role: string, content = '', files: Attachment[] = [], saved
     node.append(tools);
   }
   if (role === 'assistant' && saved) {
-    const answer = parseAgentReply(content).visible;
+    const answer = saved.responseMetrics?.projectRequired ? t('chat.projectRequired') : parseAgentReply(content).visible;
     if (answer) appendResponseActions(node, () => answer, metrics ?? (saved.responseMetrics ? [saved.responseMetrics] : []));
-    appendToolDetails(body, parseAgentReply(content).actions);
+    if (!saved.responseMetrics?.projectRequired) appendToolDetails(body, parseAgentReply(content).actions);
   }
   return { node, body };
 }
@@ -4093,7 +4166,7 @@ async function sendChatMessage(content: string, editNode?: HTMLElement, options?
       return false;
     };
     let finalReply = parseAgentReply('');
-    let planChecklistEl: HTMLElement | null = null;
+    let planChecklistEl: HTMLDetailsElement | null = null;
     let latestPlanItems: StepItem[] = [];
     const lastStep = 80;
     const recentResults: string[] = [];
@@ -4176,6 +4249,13 @@ async function sendChatMessage(content: string, editNode?: HTMLElement, options?
           }
           break;
         }
+        if (!requestPlanMode && !projectId && finalReply.actions.some(action =>
+          action.type === 'read' || action.type === 'search' || action.type === 'edit' || action.type === 'patch' || action.type === 'file')) {
+          planChecklistEl?.remove();
+          renderProjectRequired(assistantText);
+          finalReply.visible = t('chat.projectRequired');
+          break;
+        }
         renderAssistantReply(assistantText, finalReply.visible);
         if (!requestPlanMode) appendToolDetails(assistantText, finalReply.actions);
         if (requestPlanMode) {
@@ -4224,10 +4304,6 @@ async function sendChatMessage(content: string, editNode?: HTMLElement, options?
           }
         }
         if (!finalReply.actions.length) break;
-        if (!projectId && finalReply.actions.some(a => a.type !== 'run' && a.type !== 'steps' && a.type !== 'delegate')) {
-          addAgentStatus(agentEvents, 'Keine lokale Aktion ausgeführt.', 'Öffne zuerst ein Projekt, damit der Agent lokale Projektdateien verwenden kann.');
-          break;
-        }
         const turnResults: object[] = finalReply.errors.map(error => ({ parseError: error }));
         const workers: Promise<SubagentResult>[] = [];
         for (const action of finalReply.actions) {
@@ -4508,6 +4584,7 @@ async function sendChatMessage(content: string, editNode?: HTMLElement, options?
     } else if (!assistantText.textContent && edits.length) {
       renderAssistantReply(assistantText, stopRequested ? 'Bearbeitung gestoppt.' : 'Die bestätigten Änderungen wurden gespeichert.');
     }
+    if (planChecklistEl?.isConnected && !requestPlanMode && latestPlanItems.every(item => item.status === 'done')) planChecklistEl.open = false;
     if (finalReply.visible) appendResponseActions(assistant, () => finalReply.visible, responseMetrics);
     summary.textContent = `Dauer: ${elapsed()}`;
     playCompletionChime();
@@ -4949,14 +5026,25 @@ async function openChat(id: string, resumedActivity?: HTMLDetailsElement) {
     const changes = firstMessageTime ? chatSettingChanges(id).filter(change => change.at >= firstMessageTime) : [];
     let nextChange = 0;
     let turnMetrics: ResponseMetrics[] = [];
+    let savedChecklist: StepItem[] = [];
     for (const [index, item] of history.entries()) {
-      if (item.role === 'user') turnMetrics = [];
+      if (item.role === 'user') { turnMetrics = []; savedChecklist = []; }
+      else if (item.role === 'assistant') {
+        if (item.responseMetrics?.projectRequired) savedChecklist = [];
+        else for (const action of parseAgentReply(item.content).actions) {
+          if (action.type === 'steps') savedChecklist = action.items;
+        }
+      }
       if (item.role === 'assistant') turnMetrics.push(item.responseMetrics || {});
       while (nextChange < changes.length && changes[nextChange].at < (item.createdAt || 0)) {
         messages.append(settingChangeNode(changes[nextChange++]));
       }
       const endsTurn = history[index + 1]?.role !== 'assistant';
-      messages.append(chatMessage(item.role, item.content, [], item, endsTurn ? [...turnMetrics] : undefined).node);
+      const restored = chatMessage(item.role, item.content, [], item, endsTurn ? [...turnMetrics] : undefined);
+      if (item.role === 'assistant' && endsTurn && savedChecklist.length) {
+        renderPlanChecklist(restored.node, savedChecklist, null, false);
+      }
+      messages.append(restored.node);
     }
     while (nextChange < changes.length) messages.append(settingChangeNode(changes[nextChange++]));
     if (resumedActivity?.querySelector('.agent-activity') && !result.activeGeneration) {

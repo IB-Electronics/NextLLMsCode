@@ -832,9 +832,14 @@ body.is-dragging-chat .project-group { outline: 1px dashed color-mix(in srgb, va
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--raised);
-  display: grid;
-  gap: 7px;
 }
+.plan-checklist-box summary { cursor: pointer; display: list-item; }
+.plan-checklist-box summary strong { font-weight: 600; }
+.plan-checklist-count { float: inline-end; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-checklist-box progress { display: block; width: 100%; height: 6px; margin: 8px 0 11px; accent-color: var(--accent); }
+.plan-checklist-list { margin: 0; padding: 0; display: grid; gap: 7px; list-style: none; }
+.agent-project-required { padding: 10px 12px; border-inline-start: 2px solid var(--accent); background: var(--raised); border-radius: 6px; }
+.agent-project-required p { margin: 0 0 8px; }
 .plan-checklist-item {
   display: flex;
   align-items: center;
@@ -1633,7 +1638,4 @@ dialog::backdrop { background: #0007; }
 .agent-tool-subject { margin-inline-start: 8px; }
 .agent-tool-list p { margin: 4px 0 0; }
 .agent-tool-tasks li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; }
-.agent-step-state { border-radius: 6px; padding: 1px 6px; background: var(--hover); font-size: 11px; }
-.agent-step-state.is-done { color: var(--text); }
-.agent-step-state.is-in_progress { color: var(--text); border: 1px solid var(--accent); }
 .agent-tool-details pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
