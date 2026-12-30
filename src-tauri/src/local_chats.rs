@@ -11,12 +11,13 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs,
-    io::{Read, Write},
+    io::Read,
     path::PathBuf,
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager};
+use crate::chat_storage;
 
 const MAX_REPLY_BYTES: usize = 2_000_000;
 const MAX_MODEL_HISTORY_BYTES: usize = 1_000_000;
@@ -314,11 +315,16 @@ fn import_legacy_from(base: &std::path::Path, owner: &str) -> Result<(usize, usi
         if file.take(50_000_001).read_to_end(&mut bytes).is_err() || bytes.len() > 50_000_000 {
             skipped += 1; continue;
         }
-        let Ok(chat) = serde_json::from_slice::<LocalChat>(&bytes) else { skipped += 1; continue; };
+        let Ok((chat, legacy)) = chat_storage::decode::<LocalChat>(&format!("legacy/{id}"), bytes) else {
+            skipped += 1;
+            continue;
+        };
         if chat.id != id { skipped += 1; continue; }
-        let mut temp = tempfile::NamedTempFile::new_in(&destination).map_err(|_| "Import konnte nicht gespeichert werden")?;
-        temp.write_all(&bytes).and_then(|_| temp.as_file().sync_all()).map_err(|_| "Import konnte nicht gespeichert werden")?;
-        if temp.persist_noclobber(&target).is_err() { skipped += 1; continue; }
+        if let Some(raw) = legacy {
+            chat_storage::save(&path, &format!("legacy/{id}"), &raw, true)?;
+        }
+        let raw = serde_json::to_vec(&chat).map_err(|_| "Import konnte nicht gespeichert werden")?;
+        chat_storage::save(&target, &format!("account/{owner}/{id}"), &raw, false)?;
         imported += 1;
     }
     Ok((imported, skipped))
@@ -343,21 +349,20 @@ fn chat_path(app: &tauri::AppHandle, owner: &str, id: &str) -> Result<PathBuf, S
 
 fn read_chat(app: &tauri::AppHandle, owner: &str, id: &str) -> Result<LocalChat, String> {
     let path = chat_path(app, owner, id)?;
-    let raw = fs::read_to_string(&path).map_err(|_| "Chat nicht gefunden".to_string())?;
-    serde_json::from_str(&raw).map_err(|_| "Chat-Datei ist beschädigt".to_string())
+    let raw = fs::read(&path).map_err(|_| "Chat nicht gefunden".to_string())?;
+    let scope = format!("account/{owner}/{id}");
+    let (chat, legacy) = chat_storage::decode::<LocalChat>(&scope, raw)?;
+    if chat.id != id { return Err("Chat-ID stimmt nicht überein.".into()); }
+    if let Some(raw) = legacy {
+        chat_storage::save(&path, &scope, &raw, true)?;
+    }
+    Ok(chat)
 }
 
 fn write_chat(app: &tauri::AppHandle, owner: &str, chat: &LocalChat) -> Result<(), String> {
     let path = chat_path(app, owner, &chat.id)?;
-    let raw =
-        serde_json::to_string_pretty(chat).map_err(|_| "Chat konnte nicht serialisiert werden")?;
-    let parent = path.parent().ok_or("Chat-Ordner ist nicht verfügbar")?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|_| "Chat konnte nicht gespeichert werden")?;
-    temporary.write_all(raw.as_bytes()).and_then(|_| temporary.as_file().sync_all())
-        .map_err(|_| "Chat konnte nicht vollständig gespeichert werden")?;
-    temporary.persist(path).map_err(|_| "Chat konnte nicht atomar gespeichert werden")?;
-    Ok(())
+    let raw = serde_json::to_vec(chat).map_err(|_| "Chat konnte nicht serialisiert werden")?;
+    chat_storage::save(&path, &format!("account/{owner}/{}", chat.id), &raw, true)
 }
 
 pub fn build_desktop_coding_system_prompt(content: &str) -> String {
@@ -463,6 +468,18 @@ impl LocalChats {
     pub fn legacy_count(&self, app: &tauri::AppHandle) -> Result<usize, String> {
         let owner = self.owner()?;
         let base = app.path().app_local_data_dir().map_err(|_| "App-Datenverzeichnis nicht verfügbar")?;
+        let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
+        for path in legacy_chat_files(&base) {
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else { continue; };
+            let mut raw = Vec::new();
+            if fs::File::open(&path).and_then(|file| file.take(50_000_001).read_to_end(&mut raw)).is_err()
+                || raw.len() > 50_000_000 {
+                continue;
+            }
+            if serde_json::from_slice::<LocalChat>(&raw).is_ok_and(|chat| chat.id == id) {
+                chat_storage::save(&path, &format!("legacy/{id}"), &raw, true)?;
+            }
+        }
         let destination = scoped_chats_dir(&base, &owner);
         Ok(legacy_chat_files(&base).iter().filter(|path| {
             path.file_name().is_some_and(|name| !destination.join(name).exists())
@@ -500,11 +517,11 @@ impl LocalChats {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                    if let Ok(raw) = fs::read_to_string(&path) {
-                        if let Ok(chat) = serde_json::from_str::<LocalChat>(&raw) {
-                            items.push(chat);
-                        }
+                if path.extension().and_then(|ext| ext.to_str()) == Some("json")
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+                {
+                    if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).filter(|id| valid_id(id)) {
+                        items.push(read_chat(app, &owner, id)?);
                     }
                 }
             }
@@ -597,47 +614,28 @@ impl LocalChats {
         Ok(json!({ "ok": true }))
     }
 
-    pub fn context_window_estimate(&self, app: &tauri::AppHandle, model: &str, chat_id: Option<&str>) -> Value {
-        let mut msg_chars = 0usize;
-        if let (Some(id), Ok(owner)) = (chat_id, self.owner()) {
-            if let Ok(_g) = self.storage.lock() {
-                if let Ok(chat) = read_chat(app, &owner, id) {
-                    msg_chars += chat.compacted_summary.len();
-                    for m in chat.model_history().0 {
-                        msg_chars += m.content.len();
-                    }
-                }
-            }
-        }
-        let msg_tokens = (msg_chars / 4).max(if msg_chars > 0 { 1 } else { 0 });
-        let system_tokens = 420usize;
-        let used = system_tokens + msg_tokens;
-        json!({
-            "model": model,
-            "limit": 128000,
-            "snapshot": {
-                "model": model,
-                "usedTokens": used,
-                "mcp": 0,
-                "tools": 180,
-                "system": system_tokens,
-                "skills": 0,
-                "messages": msg_tokens,
-                "mcpCount": 0,
-                "toolCount": 5,
-                "capturedAt": now_ms(),
-                "estimated": true
-            },
-            "lastUsage": {
-                "models": [model],
-                "requestedModel": model,
-                "inputTokens": used,
-                "inputEstimated": true
-            }
-        })
+    pub fn context_window(
+        &self, app: &tauri::AppHandle, model: &str, chat_id: Option<&str>, limit: Option<u64>,
+    ) -> Result<Value, String> {
+        let owner = self.owner()?;
+        let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
+        let usage = if let Some(id) = chat_id {
+            let chat = read_chat(app, &owner, id)?;
+            chat.messages.iter().rev().filter_map(|message| message.response_metrics.as_ref())
+                .find_map(|metrics| {
+                    let actual = metrics["model"].as_str()?;
+                    if actual != model { return None; }
+                    Some(json!({
+                        "models": [actual],
+                        "requestedModel": metrics["requestedModel"],
+                        "inputTokens": metrics["inputTokens"].as_u64()?,
+                        "inputEstimated": false
+                    }))
+                })
+        } else { None };
+        Ok(json!({ "model": model, "limit": limit, "lastUsage": usage }))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn send_message(
         &self,
         app: tauri::AppHandle,
@@ -989,7 +987,7 @@ data: {"usage":{"prompt_tokens":12,"completion_tokens":2,"cost":0.0001}}"#, &mut
         fs::write(legacy.join("bad.json"), "not json").unwrap();
         assert_eq!(import_legacy_from(root.path(), "account-a").unwrap(), (1, 1));
         let copy = scoped_chats_dir(root.path(), "account-a").join("chat_1.json");
-        assert_eq!(fs::read_to_string(&copy).unwrap(), original);
+        assert_eq!(chat_storage::decode::<LocalChat>("account/account-a/chat_1", fs::read(&copy).unwrap()).unwrap().0.title, "Old");
         assert!(!scoped_chats_dir(root.path(), "account-b").join("chat_1.json").exists());
         fs::write(&copy, "modified").unwrap();
         assert_eq!(import_legacy_from(root.path(), "account-a").unwrap(), (0, 2));

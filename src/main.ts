@@ -3318,7 +3318,7 @@ function contextClose(restoreFocus = false) {
   if (restoreFocus) contextButton.focus();
 }
 function formatTokens(value: number) {
-  return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1, notation: value >= 1000 ? 'compact' : 'standard' }).format(value);
+  return new Intl.NumberFormat(document.documentElement.lang || undefined).format(value);
 }
 async function refreshContextWindow() {
   if (contextPopup.hidden) return;
@@ -3327,52 +3327,33 @@ async function refreshContextWindow() {
   const chatId = activeChatId || null;
   const capacity = element('#contextWindowCapacity');
   const usage = element('#contextLastUsage');
-  capacity.textContent = 'Wird geladen …';
+  const rows = element('#contextWindowRows');
+  const fill = element('#contextWindowFill');
+  rows.replaceChildren();
+  fill.replaceChildren();
+  fill.style.width = '0%';
+  capacity.textContent = t('chat.contextLoading');
   usage.textContent = '';
-  if (!signedIn || !model) { capacity.textContent = 'Nicht verfügbar'; return; }
+  if (!signedIn || !model) { capacity.textContent = '–'; return; }
   try {
     const result = await invoke<ContextWindow>('context_window', { model, chatId });
     if (request !== contextRequest || contextPopup.hidden || result.model !== model) return;
-    const rows = element('#contextWindowRows');
-    rows.replaceChildren();
-    const snapshot = result.snapshot;
-    if (snapshot) {
-      const limit = snapshot.model === model ? result.limit : null;
-      capacity.textContent = `${formatTokens(snapshot.usedTokens)} / ${limit ? formatTokens(limit) : '–'}${limit ? ` (${Math.round(snapshot.usedTokens / limit * 100)}%)` : ''}`;
-      element('#contextWindowFill').style.width = limit ? `${Math.min(100, snapshot.usedTokens / limit * 100)}%` : '0%';
-      const fill=element('#contextWindowFill');
-      fill.replaceChildren();
-      for (const [color, amount] of [['blue',snapshot.mcp],['orange',snapshot.tools],['teal',snapshot.system],['gold',snapshot.skills],['pink',snapshot.messages]] as [string,number][]) {
-        const segment=document.createElement('span'); segment.className=`context-segment ${color}`;
-        segment.style.width=`${snapshot.usedTokens ? amount / snapshot.usedTokens * 100 : 0}%`; fill.append(segment);
-      }
-      const entries: [string, string, number][] = [['MCP tools','blue',snapshot.mcp],['System tools','orange',snapshot.tools],['Systemprompt','teal',snapshot.system],['Skills','gold',snapshot.skills],['Nachrichten','pink',snapshot.messages]];
-      if (limit) entries.push(['Freier Platz','gray',Math.max(0, limit-snapshot.usedTokens)]);
-      for (const [label, color, amount] of entries) {
-        const row=document.createElement('div'), left=document.createElement('span'), dot=document.createElement('i'), value=document.createElement('span');
-        dot.className=`context-dot ${color}`; left.append(dot,document.createTextNode(label));
-        value.textContent=`${formatTokens(amount)}${limit ? ` · ${(amount / limit * 100).toLocaleString('de-DE',{maximumFractionDigits:1})}%` : ''}`;
-        row.append(left,value); rows.append(row);
-      }
-      usage.textContent = 'Letzte Modellanfrage · Tokenzahlen geschätzt';
-      return;
-    }
-    capacity.textContent = typeof result.limit === 'number' && Number.isSafeInteger(result.limit) && result.limit > 0 ? `– / ${formatTokens(result.limit)}` : 'Nicht verfügbar';
+    const limit = result.limit && Number.isSafeInteger(result.limit) && result.limit > 0 ? result.limit : null;
     const last = result.lastUsage;
-    if (last && typeof last.inputTokens === 'number' && Number.isSafeInteger(last.inputTokens) && last.inputTokens >= 0) {
-      const usageText = `${formatTokens(last.inputTokens)}${last.inputEstimated ? ' geschätzt' : ''}`;
-      rows.textContent = `Letzte Anfrage: ${usageText}`;
-      element('#contextWindowFill').style.width = result.limit ? `${Math.max(0, Math.min(100, last.inputTokens / result.limit * 100))}%` : '0%';
-      capacity.textContent = `${formatTokens(last.inputTokens)} / ${result.limit ? formatTokens(result.limit) : '–'}${last.inputEstimated ? ' (geschätzt)' : ''}`;
-      const modelLabel = last.models?.length ? last.models.join(', ') : (last.requestedModel || 'unbekannt');
-      usage.textContent = `Letzte Anfrage · Eingabetoken ${last.inputEstimated ? 'geschätzt ' : ''}${new Intl.NumberFormat('de-DE').format(last.inputTokens)} · ${modelLabel}`;
-    } else { rows.textContent = 'Keine Daten'; element('#contextWindowFill').style.width = '0%'; usage.textContent = ''; }
+    const used = last && !last.inputEstimated && Number.isSafeInteger(last.inputTokens)
+      && last.inputTokens! >= 0 && last.models?.includes(model) ? last.inputTokens! : null;
+    capacity.textContent = `${used === null ? '–' : formatTokens(used)} / ${limit === null ? '–' : formatTokens(limit)}`;
+    if (limit === null) rows.textContent = t('chat.contextLimitUnknown');
+    if (used === null) usage.textContent = t('chat.contextUsageUnknown');
+    else usage.textContent = t('chat.contextUsageReported');
+    if (used !== null && limit !== null) fill.style.width = `${Math.min(100, used / limit * 100)}%`;
   } catch {
     if (request !== contextRequest || contextPopup.hidden) return;
-    capacity.textContent = 'Nicht verfügbar';
-    usage.textContent = 'Kontextdaten konnten nicht geladen werden.';
+    capacity.textContent = '–';
+    usage.textContent = t('chat.contextUsageUnknown');
   }
 }
+
 contextButton.addEventListener('click', () => {
   if (!contextPopup.hidden) { contextClose(); return; }
   contextPopup.hidden = false;

@@ -270,24 +270,20 @@ impl Gateway {
             .app_data_dir()
             .map_err(|_| "App-Datenverzeichnis nicht verfügbar")?;
         let path = dir.join(STORE);
-        let mut chats: Vec<Chat> = match fs::read(&path) {
-            Ok(data) => serde_json::from_slice(&data)
-                .map_err(|_| "Lokale Chats konnten nicht gelesen werden")?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let (mut chats, legacy): (Vec<Chat>, _) = match fs::read(&path) {
+            Ok(data) => crate::chat_storage::decode("gateway", data)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
             Err(_) => return Err("Lokale Chats konnten nicht geöffnet werden".into()),
         };
+        if let Some(raw) = legacy {
+            crate::chat_storage::save(&path, "gateway", &raw, true)?;
+        }
         let result = action(&mut chats)?;
         if write {
             fs::create_dir_all(&dir)
                 .map_err(|_| "Chat-Verzeichnis konnte nicht erstellt werden")?;
-            let mut temp = tempfile::NamedTempFile::new_in(&dir)
-                .map_err(|_| "Chat-Speicher nicht verfügbar")?;
-            serde_json::to_writer(temp.as_file_mut(), &chats)
-                .map_err(|_| "Chats konnten nicht gespeichert werden")?;
-            temp.as_file().sync_all()
-                .map_err(|_| "Chats konnten nicht vollständig gespeichert werden")?;
-            temp.persist(path)
-                .map_err(|_| "Chats konnten nicht gespeichert werden")?;
+            let data = serde_json::to_vec(&chats).map_err(|_| "Chats konnten nicht gespeichert werden")?;
+            crate::chat_storage::save(&path, "gateway", &data, true)?;
         }
         Ok(result)
     }

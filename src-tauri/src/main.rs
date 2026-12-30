@@ -5,6 +5,7 @@ mod attachments;
 mod auth;
 mod gateway;
 mod local_chats;
+mod chat_storage;
 mod updater;
 mod subagents;
 
@@ -787,8 +788,16 @@ async fn manage_skills(access: State<'_, AccountAccess>, operation: String, id: 
 #[tauri::command]
 async fn context_window(app: tauri::AppHandle, access: State<'_, AccountAccess>, model: String, chat_id: Option<String>) -> Result<serde_json::Value, String> {
     require_code_access(&access)?;
-    if access.local_gateway.load(Ordering::Acquire) { return Ok(serde_json::json!({ "model": model, "limit": null })); }
-    Ok(app.state::<local_chats::LocalChats>().context_window_estimate(&app, &model, chat_id.as_deref()))
+    let local = access.local_gateway.load(Ordering::Acquire);
+    tauri::async_runtime::spawn_blocking(move || {
+        let chats = app.state::<local_chats::LocalChats>();
+        if local {
+            return Ok(serde_json::json!({ "model": model, "limit": null }));
+        }
+        let limit = auth::context_window(model.clone(), None).ok()
+            .and_then(|data| data["limit"].as_u64()).filter(|limit| *limit > 0);
+        chats.context_window(&app, &model, chat_id.as_deref(), limit)
+    }).await.map_err(|_| "Kontextdaten nicht verfügbar".to_string())?
 }
 
 #[tauri::command]

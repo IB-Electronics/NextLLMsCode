@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.25"><img alt="Release v0.4.25" src="https://img.shields.io/badge/release-v0.4.25-ff7849?style=for-the-badge&logo=github"></a>
+  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.26"><img alt="Release v0.4.26" src="https://img.shields.io/badge/release-v0.4.26-ff7849?style=for-the-badge&logo=github"></a>
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-52cddd?style=for-the-badge&logo=tauri">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-282833?style=for-the-badge&logo=rust">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.25/NextLLMs-Code-0.4.25.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.4.26/NextLLMs-Code-0.4.26.exe">Download for Windows ↓</a></strong> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="#models-and-context">Models</a> &nbsp; · &nbsp;
   <a href="#skills">Skills</a> &nbsp; · &nbsp;
@@ -28,11 +28,11 @@
 
 <img src="docs/images/workspace.png" width="100%" alt="NextLLMs Code in dark mode with the Orbit landing page conversation open and the editor closed">
 
-<p align="center"><sub>Orbit, a sample project in the v0.4.25 desktop interface. The conversation uses demo data. &nbsp; · &nbsp; <a href="#snow-theme">View with snow ↓</a></sub></p>
+<p align="center"><sub>Orbit, a sample project in the desktop interface. The conversation uses demo data. &nbsp; · &nbsp; <a href="#snow-theme">View with snow ↓</a></sub></p>
 
 ## Quick start
 
-1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.25)** with Microsoft Edge WebView2 installed.
+1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.4.26)** with Microsoft Edge WebView2 installed.
 2. **Choose a provider.** Sign in with a NextLLMs account that has Code access, or connect your own HTTPS gateway with an API key and model ID. Gateway requests go to your provider and may incur charges.
 3. **Open a project folder.** Select **Plan** and try the prompt below. Review the plan before switching to an editing mode.
 
@@ -40,13 +40,13 @@
 
 ## Models and context
 
-<img src="docs/images/model-context.png" width="100%" alt="Searchable model menu grouped by provider and a context window showing estimated token use and remaining room">
+<img src="docs/images/model-context.png" width="100%" alt="Model menu grouped by provider beside a context window with sample input tokens and model capacity">
 
-<p align="center"><sub>Desktop v0.4.25 with sample models and usage data. Your selection depends on your plan and provider.</sub></p>
+<p align="center"><sub>Desktop v0.4.26 with sample models and usage data. Your selection depends on your plan and provider.</sub></p>
 
 **Switch models mid-conversation.** Search by name or browse by provider. The NextLLMs catalog includes GPT, Claude, Gemini, DeepSeek and Kimi models. Adjust reasoning effort on supported models, or connect an OpenAI Chat Completions or Anthropic Messages gateway.
 
-**See how much room is left.** Click the ring beside the reasoning selector to inspect the context estimate. In v0.4.25 the meter uses a fixed 128,000-token reference and estimated categories. For reported usage and cost, open **Response details** under a reply.
+**Check model capacity.** Click the ring beside the reasoning selector to see the context limit for the selected model and the most recent reported input token count for that model in the chat. The display leaves missing values blank. Custom gateways can lack compatible capacity metadata. For output usage and cost when available, open **Response details** under a reply.
 
 ## Skills
 
@@ -90,7 +90,7 @@ Request subagents explicitly with `/agents`. Up to three can inspect different p
 
 | What you control | How the desktop client handles it |
 | --- | --- |
-| **Chat history** | Conversations are saved on your computer as [local JSON files](src-tauri/src/local_chats.rs). The app does not encrypt these files. Relevant messages and project context are sent for inference. |
+| **Chat history** | The Windows desktop client [encrypts local conversations](src-tauri/src/chat_storage.rs) with AES-256-GCM and stores the key in Windows Credential Manager. Existing chat files are migrated as the app loads them. Keep access to the original Windows credentials when recovering chat files. Relevant messages and project context are still sent for inference. |
 | **Project access** | The [file tools](src-tauri/src/agent.rs) block common sensitive paths such as `.env`, `.ssh` and `.git`. Check what you paste or attach, since ordinary files can contain secrets too. |
 | **Your gateway** | Connect directly from the login screen without a NextLLMs account. On Windows, the [local gateway](src-tauri/src/gateway.rs) stores credentials in the OS credential store. Remote endpoints require HTTPS. |
 
