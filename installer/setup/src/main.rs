@@ -22,7 +22,7 @@ fn run_silent(args: CliArgs) -> i32 {
     }
 
     if let Some(payload) = args.payload.as_ref() {
-        let version = args.version.as_deref().unwrap_or("0.5.0");
+        let version = args.version.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"));
         match install_payload(payload, version, &args.product, true, false, args.force) {
             Ok(exe) => {
                 if !args.no_launch && args.update {

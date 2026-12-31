@@ -99,7 +99,8 @@ pub(super) fn markdown(ui: &mut Ui, source: &str, p: Palette, size: f32) {
                 } else {
                     p.text
                 },
-                background: if mono { p.raised } else { Color32::TRANSPARENT },
+                background: if code { p.raised } else { Color32::TRANSPARENT },
+                valign: if inline { Align::Center } else { Align::BOTTOM },
                 line_height: Some(size * 1.52),
                 ..Default::default()
             },

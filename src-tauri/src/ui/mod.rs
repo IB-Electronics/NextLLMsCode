@@ -1146,6 +1146,16 @@ impl eframe::App for Desktop {
                     });
                 });
         }
+        if ctx.output(|output| output.cursor_icon == CursorIcon::Default) {
+            let hovered = ctx.interaction_snapshot(|snapshot| snapshot.hovered.clone());
+            if hovered.into_iter().any(|id| {
+                ctx.read_response(id).is_some_and(|response| {
+                    response.enabled() && response.hovered() && response.sense.senses_click()
+                })
+            }) {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+            }
+        }
     }
     fn on_exit(&mut self) {
         self.app.detach_window();

@@ -161,7 +161,7 @@ impl Drop for WinHttpHandle {
 
 fn open_https_request(url: &str, timeout_ms: i32) -> Result<(WinHttpHandle, WinHttpHandle, WinHttpHandle, u32), String> {
     let (host, path) = split_https_url(url)?;
-    let agent = wide_null("NextLLMs-Code-Installer/0.5.0");
+    let agent = wide_null(concat!("NextLLMs-Code-Installer/", env!("CARGO_PKG_VERSION")));
     let host_w = wide_null(&host);
     let path_w = wide_null(&path);
     let method_w = wide_null("GET");

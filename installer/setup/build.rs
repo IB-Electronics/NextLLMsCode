@@ -19,7 +19,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let manifest = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="0.5.0.0" processorArchitecture="*" name="NextLLMs.Code.Installer" type="win32"/>
+  <assemblyIdentity version="0.5.1.0" processorArchitecture="*" name="NextLLMs.Code.Installer" type="win32"/>
   <description>NextLLMs Code Installer</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
@@ -46,8 +46,8 @@ fn main() {
             .set("ProductName", "NextLLMs Code Setup")
             .set("FileDescription", "NextLLMs Code Web-Installer")
             .set("CompanyName", "NextLLMs")
-            .set("FileVersion", "0.5.0")
-            .set("ProductVersion", "0.5.0");
+            .set("FileVersion", env!("CARGO_PKG_VERSION"))
+            .set("ProductVersion", env!("CARGO_PKG_VERSION"));
         res.compile().unwrap();
     }
 }
