@@ -1,6 +1,6 @@
 [package]
 name = "nextllms-code"
-version = "0.4.30"
+version = "0.5.0"
 description = "NextLLMs Code desktop application"
 authors = ["NextLLMs"]
 edition = "2021"
@@ -9,10 +9,9 @@ edition = "2021"
 strip = "symbols"
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+winresource = "0.1"
 
 [dependencies]
-tauri = { version = "2", features = ["unstable", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 rfd = "0.15"
 base64 = "0.22"
@@ -26,8 +25,29 @@ futures-util = "0.3"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 webbrowser = "1"
 tempfile = "3"
-tauri-plugin-autostart = "2.7.0"
-tauri-plugin-global-shortcut = "2.4.1"
-tauri-plugin-single-instance = "2"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 serde_yaml_ng = "0.10"
+
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+image = { version = "0.25", default-features = false, features = ["png","webp","jpeg"] }
+resvg = {version = "0.45", default-features=false}
+dirs = "6"
+arboard = "3.6"
+html2text = "0.16"
+rusty-leveldb = "4"
+wgpu = {version = "27", default-features=false, features=["dx12","wgsl","vulkan"]}
+sys-locale = "0.3"
+pulldown-cmark = { version="0.13", default-features=false }
+egui_extras = {version="0.33",features=["syntect"]}
+[target.'cfg(windows)'.dependencies]
+raw-window-handle="0.6"
+winreg="0.55"
+tray-icon="0.21"
+global-hotkey="0.7"
+windows-sys={version="0.61",features=["Win32_Foundation","Win32_System_Threading","Win32_UI_WindowsAndMessaging","Win32_Security","Win32_System_Diagnostics_Debug","Win32_Media_Audio"]}
+
+
+[features]
+ui-check = []
+

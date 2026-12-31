@@ -29,6 +29,8 @@ pub struct Session {
     pub code_access: bool,
     #[serde(default, rename = "localGateway")]
     pub local_gateway: bool,
+    #[serde(default, rename = "accountUser", skip_serializing_if = "Option::is_none")]
+    pub account_user: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -39,6 +41,10 @@ pub struct GatewayConfig {
     pub model: String,
     pub auth_method: String,
     pub auth_header_name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    #[serde(default)]
+    pub discover: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,7 +80,9 @@ fn secret() -> Result<keyring::Entry, String> {
 }
 
 pub fn bearer_token() -> Result<String, String> {
-    secret()?.get_password().map_err(|_| "Nicht angemeldet".into())
+    secret()?
+        .get_password()
+        .map_err(|_| "Nicht angemeldet".into())
 }
 
 fn client() -> Result<reqwest::blocking::Client, String> {
@@ -285,18 +293,29 @@ pub fn sign_in() -> Result<Session, String> {
         }
     };
     let saved = secret().and_then(|entry| {
-        entry.set_password(&issued.access_token)
+        entry
+            .set_password(&issued.access_token)
             .map_err(|_| "Anmeldung konnte nicht sicher gespeichert werden".to_string())
     });
     if let Err(error) = saved {
         // An issued token must not remain active when local storage fails.
         if let Ok(http) = client() {
-            let _ = http.post(format!("{ORIGIN}/api/desktop/revoke"))
-                .bearer_auth(&issued.access_token).send();
+            let _ = http
+                .post(format!("{ORIGIN}/api/desktop/revoke"))
+                .bearer_auth(&issued.access_token)
+                .send();
         }
         return Err(error);
     }
     Ok(session)
+}
+
+pub fn use_automatic_provider() -> Result<(), String> {
+    desktop_mutation(
+        reqwest::Method::PUT,
+        "/provider",
+        Some(serde_json::json!({"providerPreference":"auto"})),
+    )
 }
 
 pub fn load_session(_code: bool) -> Result<Session, String> {
@@ -306,7 +325,9 @@ pub fn load_session(_code: bool) -> Result<Session, String> {
 
 fn has_quota_values(daily: &serde_json::Value) -> bool {
     daily["creditsUnlimited"].as_bool() == Some(true)
-        || (daily["creditsLimit"].as_f64().is_some_and(|limit| limit > 0.0)
+        || (daily["creditsLimit"]
+            .as_f64()
+            .is_some_and(|limit| limit > 0.0)
             && (daily["creditsRemainingLive"].is_number() || daily["creditsRemaining"].is_number()))
 }
 
@@ -322,6 +343,7 @@ pub fn load_quota(verify: bool) -> Result<serde_json::Value, String> {
     };
     Ok(serde_json::json!({
         "accountId": session.user["id"],
+        "workspaceHue": session.user["preferences"]["workspaceHue"],
         "daily": session.user["usage"]["daily"],
     }))
 }
@@ -329,7 +351,9 @@ pub fn load_quota(verify: bool) -> Result<serde_json::Value, String> {
 fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 100
-        && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 fn response_error(response: reqwest::blocking::Response, label: &str) -> String {
@@ -339,7 +363,11 @@ fn response_error(response: reqwest::blocking::Response, label: &str) -> String 
     if response.take(4096).read_to_end(&mut bytes).is_ok() {
         if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
             if let Some(detail) = value["error"].as_str().filter(|s| !s.trim().is_empty()) {
-                let detail: String = detail.chars().filter(|c| !c.is_control()).take(400).collect();
+                let detail: String = detail
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(400)
+                    .collect();
                 return format!("{label} ({status}): {detail}");
             }
         }
@@ -361,7 +389,9 @@ fn desktop_request(
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let response = request.send().map_err(|_| "NextLLMs API ist nicht erreichbar")?;
+    let response = request
+        .send()
+        .map_err(|_| "NextLLMs API ist nicht erreichbar")?;
     if !response.status().is_success() {
         return Err(response_error(response, "Anfrage fehlgeschlagen"));
     }
@@ -402,8 +432,8 @@ pub fn save_provider_settings(
         return Err("Ungültige Anbietereinstellungen".into());
     }
     if !config.url.trim().is_empty() {
-        let endpoint = url::Url::parse(&config.url)
-            .map_err(|_| "Bitte eine gültige Gateway-URL eingeben")?;
+        let endpoint =
+            url::Url::parse(&config.url).map_err(|_| "Bitte eine gültige Gateway-URL eingeben")?;
         let host = endpoint.host_str().unwrap_or_default();
         let private_ip = host
             .parse::<std::net::IpAddr>()
@@ -434,7 +464,8 @@ pub fn save_provider_settings(
             || private_ip
         {
             return Err(
-                "Das Gateway muss eine öffentliche HTTPS-Adresse ohne Zugangsdaten verwenden".into(),
+                "Das Gateway muss eine öffentliche HTTPS-Adresse ohne Zugangsdaten verwenden"
+                    .into(),
             );
         }
     }
@@ -474,7 +505,9 @@ fn desktop_mutation(
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let response = request.send().map_err(|_| "NextLLMs API ist nicht erreichbar")?;
+    let response = request
+        .send()
+        .map_err(|_| "NextLLMs API ist nicht erreichbar")?;
     if !response.status().is_success() {
         return Err(format!("Anfrage fehlgeschlagen ({})", response.status()));
     }
@@ -561,7 +594,7 @@ pub struct StreamChunk {
 
 #[allow(clippy::too_many_arguments)]
 pub fn send_message(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     id: String,
     stream_id: String,
     content: String,
@@ -638,7 +671,7 @@ pub fn send_message(
 }
 
 pub fn resume_chat_stream(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     id: String,
     stream_id: String,
 ) -> Result<(), String> {
@@ -664,12 +697,12 @@ pub fn resume_chat_stream(
 }
 
 fn emit_chat_stream(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     stream_id: String,
     mut response: reqwest::blocking::Response,
 ) -> Result<(), String> {
     use std::io::Read;
-    use tauri::Emitter;
+
     let mut buffer = [0u8; 8192];
     let mut total = 0usize;
     loop {
@@ -717,11 +750,23 @@ pub fn upload_files(id: &str, files: Vec<serde_json::Value>) -> Result<serde_jso
     )
 }
 
-pub fn answer_generation_interaction(id: String, job_id: String, action: String, answer: serde_json::Value) -> Result<serde_json::Value, String> {
-    if !valid_id(&id) || !valid_id(&job_id) || !matches!(action.as_str(), "mcp-approval" | "answer-question") {
+pub fn answer_generation_interaction(
+    id: String,
+    job_id: String,
+    action: String,
+    answer: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if !valid_id(&id)
+        || !valid_id(&job_id)
+        || !matches!(action.as_str(), "mcp-approval" | "answer-question")
+    {
         return Err("Ungültige Rückmeldung".into());
     }
-    desktop_request(reqwest::Method::POST, &format!("/chats/{id}/generations/{job_id}/{action}"), Some(answer))
+    desktop_request(
+        reqwest::Method::POST,
+        &format!("/chats/{id}/generations/{job_id}/{action}"),
+        Some(answer),
+    )
 }
 
 pub fn stop_chat(id: String) -> Result<serde_json::Value, String> {

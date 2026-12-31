@@ -26,7 +26,7 @@ const MAX_CHANGE_HISTORY: usize = 100;
 const MAX_GIT_STATUS_BYTES: usize = 1_000_000;
 const MAX_GIT_STATUS_ENTRIES: usize = 500;
 
-#[derive(Serialize)]
+#[derive(Serialize,Deserialize)]
 pub struct GitStatusEntry {
     pub path: String,
     pub status: String,

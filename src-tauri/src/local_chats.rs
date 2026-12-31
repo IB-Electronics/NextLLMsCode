@@ -16,7 +16,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{Emitter, Manager};
+
 use crate::chat_storage;
 
 const MAX_REPLY_BYTES: usize = 2_000_000;
@@ -29,6 +29,14 @@ struct ModelStream {
     finished: bool,
     truncated: bool,
     metrics: Value,
+    first_token_at: Option<Instant>,
+    last_token_at: Option<Instant>,
+    chunks: u64,
+    response_id: Option<String>,
+    finish_reason: Option<String>,
+    total_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
+    reasoning_tokens: Option<u64>,
 }
 
 impl ModelStream {
@@ -63,6 +71,9 @@ impl ModelStream {
         if let Some(model) = event["model"].as_str().filter(|model| model.len() <= 200) {
             self.metrics["model"] = json!(model);
         }
+        if let Some(id) = event["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 200) {
+            self.response_id = Some(id.to_owned());
+        }
         let usage = &event["usage"];
         for (key, value) in [
             ("inputTokens", usage["prompt_tokens"].as_u64().or_else(|| usage["input_tokens"].as_u64())),
@@ -70,16 +81,39 @@ impl ModelStream {
         ] {
             if let Some(value) = value { self.metrics[key] = json!(value); }
         }
+        if let Some(total) = usage["total_tokens"].as_u64() {
+            self.total_tokens = Some(total);
+        }
+        if let Some(cached) = usage
+            .pointer("/prompt_tokens_details/cached_tokens")
+            .and_then(Value::as_u64)
+            .or_else(|| usage["cache_read_input_tokens"].as_u64())
+        {
+            self.cached_tokens = Some(cached);
+        }
+        if let Some(reasoning) = usage
+            .pointer("/completion_tokens_details/reasoning_tokens")
+            .and_then(Value::as_u64)
+        {
+            self.reasoning_tokens = Some(reasoning);
+        }
         if let Some(cost) = usage["cost"].as_f64().filter(|cost| cost.is_finite() && *cost >= 0.0) {
             self.metrics["costUsd"] = json!(cost);
         }
         if let Some(reason) = event.pointer("/choices/0/finish_reason").and_then(Value::as_str) {
             self.finished = true;
+            self.finish_reason = Some(reason.to_owned());
             if reason == "length" { self.truncated = true; }
         }
         if let Some(delta) = event.pointer("/choices/0/delta/content").and_then(Value::as_str) {
             if delta.contains('\u{1}') {
                 return Err("Die Modellantwort enthält ein ungültiges Steuerzeichen.".into());
+            }
+            if !delta.is_empty() {
+                let now = Instant::now();
+                self.first_token_at.get_or_insert(now);
+                self.last_token_at = Some(now);
+                self.chunks = self.chunks.saturating_add(1);
             }
             if self.reply.len().saturating_add(delta.len()) > MAX_REPLY_BYTES { return Err("Die Antwort ist zu lang.".into()); }
             self.reply.push_str(delta);
@@ -133,7 +167,7 @@ pub async fn subagent_reply(model: &str, content: &str) -> Result<String, String
             Err(_) => {
                 if attempt < 2 {
                     let delay = Duration::from_millis(backoff_ms[attempt]);
-                    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+                    let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
                     continue;
                 }
                 return Err("Modell für Unteragenten nicht erreichbar".into());
@@ -149,7 +183,7 @@ pub async fn subagent_reply(model: &str, content: &str) -> Result<String, String
         if code == 402 && attempt < 2 && max_tokens > 2048 {
             max_tokens = (max_tokens / 2).max(2048);
             let delay = Duration::from_millis(400);
-            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+            let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
             continue;
         }
         if ((code == 429 && !err_text.contains("Tageskontingent erreicht"))
@@ -157,7 +191,7 @@ pub async fn subagent_reply(model: &str, content: &str) -> Result<String, String
             && attempt < 2
         {
             let delay = Duration::from_millis(backoff_ms[attempt]);
-            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+            let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
             continue;
         }
         return Err(format!("Unteragenten-Anfrage fehlgeschlagen ({status})"));
@@ -330,7 +364,7 @@ fn import_legacy_from(base: &std::path::Path, owner: &str) -> Result<(usize, usi
     Ok((imported, skipped))
 }
 
-fn chats_dir(app: &tauri::AppHandle, owner: &str) -> Result<PathBuf, String> {
+fn chats_dir(app: &crate::host::AppHandle, owner: &str) -> Result<PathBuf, String> {
     let base = app
         .path()
         .app_local_data_dir()
@@ -340,14 +374,14 @@ fn chats_dir(app: &tauri::AppHandle, owner: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn chat_path(app: &tauri::AppHandle, owner: &str, id: &str) -> Result<PathBuf, String> {
+fn chat_path(app: &crate::host::AppHandle, owner: &str, id: &str) -> Result<PathBuf, String> {
     if !valid_id(id) {
         return Err("Ungültige Chat-ID".into());
     }
     Ok(chats_dir(app, owner)?.join(format!("{id}.json")))
 }
 
-fn read_chat(app: &tauri::AppHandle, owner: &str, id: &str) -> Result<LocalChat, String> {
+fn read_chat(app: &crate::host::AppHandle, owner: &str, id: &str) -> Result<LocalChat, String> {
     let path = chat_path(app, owner, id)?;
     let raw = fs::read(&path).map_err(|_| "Chat nicht gefunden".to_string())?;
     let scope = format!("account/{owner}/{id}");
@@ -359,7 +393,7 @@ fn read_chat(app: &tauri::AppHandle, owner: &str, id: &str) -> Result<LocalChat,
     Ok(chat)
 }
 
-fn write_chat(app: &tauri::AppHandle, owner: &str, chat: &LocalChat) -> Result<(), String> {
+fn write_chat(app: &crate::host::AppHandle, owner: &str, chat: &LocalChat) -> Result<(), String> {
     let path = chat_path(app, owner, &chat.id)?;
     let raw = serde_json::to_vec(chat).map_err(|_| "Chat konnte nicht serialisiert werden")?;
     chat_storage::save(&path, &format!("account/{owner}/{}", chat.id), &raw, true)
@@ -489,7 +523,7 @@ impl LocalChats {
         Ok(Vec::new())
     }
 
-    pub fn legacy_count(&self, app: &tauri::AppHandle) -> Result<usize, String> {
+    pub fn legacy_count(&self, app: &crate::host::AppHandle) -> Result<usize, String> {
         let owner = self.owner()?;
         let base = app.path().app_local_data_dir().map_err(|_| "App-Datenverzeichnis nicht verfügbar")?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
@@ -510,7 +544,7 @@ impl LocalChats {
         }).count())
     }
 
-    pub fn import_legacy(&self, app: &tauri::AppHandle) -> Result<(usize, usize), String> {
+    pub fn import_legacy(&self, app: &crate::host::AppHandle) -> Result<(usize, usize), String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
         let base = app.path().app_local_data_dir().map_err(|_| "App-Datenverzeichnis nicht verfügbar")?;
@@ -529,7 +563,7 @@ impl LocalChats {
         Ok((RunningChat { chats: self, id: id.to_string() }, registration))
     }
 
-    pub fn list(&self, app: &tauri::AppHandle) -> Result<Value, String> {
+    pub fn list(&self, app: &crate::host::AppHandle) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
         let dir = chats_dir(app, &owner)?;
@@ -565,7 +599,7 @@ impl LocalChats {
         Ok(json!({ "chats": chats }))
     }
 
-    pub fn create(&self, app: &tauri::AppHandle) -> Result<Value, String> {
+    pub fn create(&self, app: &crate::host::AppHandle) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
         let now = now_ms();
@@ -582,7 +616,7 @@ impl LocalChats {
         Ok(json!({ "chat": chat }))
     }
 
-    pub fn duplicate(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
+    pub fn duplicate(&self, app: &crate::host::AppHandle, id: &str) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
         let mut copy = read_chat(app, &owner, id)?;
@@ -594,7 +628,7 @@ impl LocalChats {
         Ok(json!({ "id": copy.id }))
     }
 
-    pub fn get(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
+    pub fn get(&self, app: &crate::host::AppHandle, id: &str) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
         let chat = read_chat(app, &owner, id)?;
@@ -623,7 +657,7 @@ impl LocalChats {
         }))
     }
 
-    pub fn delete(&self, app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
+    pub fn delete(&self, app: &crate::host::AppHandle, id: &str) -> Result<Value, String> {
         let owner = self.owner()?;
         if let Ok(mut running) = self.running.lock() {
             if let Some(handle) = running.get_mut(id) {
@@ -651,7 +685,7 @@ impl LocalChats {
     }
 
     pub fn context_window(
-        &self, app: &tauri::AppHandle, model: &str, chat_id: Option<&str>, limit: Option<u64>,
+        &self, app: &crate::host::AppHandle, model: &str, chat_id: Option<&str>, limit: Option<u64>,
     ) -> Result<Value, String> {
         let owner = self.owner()?;
         let _guard = self.storage.lock().map_err(|_| "Speicher gesperrt")?;
@@ -674,7 +708,7 @@ impl LocalChats {
 
     pub async fn send_message(
         &self,
-        app: tauri::AppHandle,
+        app: crate::host::AppHandle,
         id: String,
         stream_id: String,
         mut content: String,
@@ -802,7 +836,7 @@ impl LocalChats {
         if let Some(fallback) = title_source {
             let (app, owner, id, token, http) = (app.clone(), owner.clone(), id.clone(), token.clone(), http.clone());
             let text: String = display_content.chars().take(1000).collect();
-            tauri::async_runtime::spawn(async move {
+            tokio::task::spawn(async move {
                 let Ok(response) = http.post(format!("{ORIGIN}/api/desktop/v1/chat/title"))
                     .timeout(Duration::from_secs(30)).bearer_auth(token).json(&json!({ "text": text })).send().await else { return };
                 if !response.status().is_success() || response.content_length().is_some_and(|len| len > 8192) { return; }
@@ -840,7 +874,7 @@ impl LocalChats {
                                 bytes: b"\x01PHASE|Verbindung%20wird%20wiederholt|retry\x01".to_vec(),
                             });
                             let delay = Duration::from_millis(backoff_ms[attempt]);
-                            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+                            let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
                             continue;
                         }
                         return Err("NextLLMs API ist nicht erreichbar".to_string());
@@ -867,7 +901,7 @@ impl LocalChats {
                         bytes: b"\x01PHASE|Ausgabelimit%20angepasst%20%C2%B7%20erneuter%20Versuch|retry\x01".to_vec(),
                     });
                     let delay = Duration::from_millis(400);
-                    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+                    let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
                     continue;
                 }
                 if ((code == 429 && !err_body.contains("Tageskontingent erreicht"))
@@ -879,7 +913,7 @@ impl LocalChats {
                         bytes: b"\x01PHASE|Anbieter%20kurz%20ausgelastet%20%C2%B7%20erneuter%20Versuch|retry\x01".to_vec(),
                     });
                     let delay = Duration::from_millis(backoff_ms[attempt]);
-                    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(delay)).await;
+                    let _ = tokio::task::spawn_blocking(move || std::thread::sleep(delay)).await;
                     continue;
                 }
                 return Err(format!("KI-Anfrage fehlgeschlagen ({status}): {err_body}"));
@@ -914,10 +948,62 @@ impl LocalChats {
                 model_stream.feed(&chunk, &mut emit)?;
             }
             let full_reply = model_stream.finish(&mut emit)?;
+            let duration_ms = started.elapsed().as_millis() as u64;
             let mut metrics = model_stream.metrics;
+            if metrics["model"].as_str().is_none_or(|m| m.trim().is_empty()) {
+                metrics["model"] = json!(model);
+            }
             metrics["requestedModel"] = json!(model);
+            metrics["provider"] = json!("NextLLMs");
+            metrics["transport"] = json!("Stream (SSE)");
             metrics["effort"] = json!(effort);
-            metrics["durationMs"] = json!(started.elapsed().as_millis() as u64);
+            metrics["durationMs"] = json!(duration_ms);
+            metrics["chunks"] = json!(model_stream.chunks);
+            metrics["outputChars"] = json!(full_reply.chars().count());
+            metrics["outputWords"] = json!(full_reply.split_whitespace().count());
+            metrics["outputLines"] = json!(full_reply.lines().count());
+            if let Some(id) = model_stream.response_id {
+                metrics["responseId"] = json!(id);
+            }
+            if let Some(reason) = model_stream.finish_reason {
+                metrics["finishReason"] = json!(reason);
+            }
+            let total = model_stream.total_tokens.or_else(|| {
+                match (metrics["inputTokens"].as_u64(), metrics["outputTokens"].as_u64()) {
+                    (Some(i), Some(o)) => Some(i.saturating_add(o)),
+                    _ => None,
+                }
+            });
+            if let Some(total) = total {
+                metrics["totalTokens"] = json!(total);
+            }
+            if let Some(cached) = model_stream.cached_tokens {
+                metrics["cachedTokens"] = json!(cached);
+            }
+            if let Some(reasoning) = model_stream.reasoning_tokens {
+                metrics["reasoningTokens"] = json!(reasoning);
+            }
+            let ttft_ms = model_stream
+                .first_token_at
+                .map(|t| t.saturating_duration_since(started).as_millis() as u64);
+            let generation_ms = match (model_stream.first_token_at, model_stream.last_token_at) {
+                (Some(t0), Some(t1)) if t1 > t0 => Some(t1.saturating_duration_since(t0).as_millis() as u64),
+                _ => ttft_ms.map(|t| duration_ms.saturating_sub(t)).filter(|&g| g > 0),
+            };
+            if let Some(t) = ttft_ms {
+                metrics["ttftMs"] = json!(t);
+            }
+            if let Some(g) = generation_ms {
+                metrics["generationMs"] = json!(g);
+            }
+            if let Some(out) = metrics["outputTokens"].as_u64().filter(|&n| n > 0) {
+                if let Some(ms) = generation_ms.filter(|&m| m > 0).or(if duration_ms > 0 { Some(duration_ms) } else { None }) {
+                    let tps = out as f64 * 1000.0 / ms as f64;
+                    let mpt = ms as f64 / out as f64;
+                    metrics["outputTokensPerSec"] = json!((tps * 10.0).round() / 10.0);
+                    metrics["msPerToken"] = json!((mpt * 10.0).round() / 10.0);
+                }
+            }
             if project_missing_for_reply(&content, &full_reply) {
                 metrics["projectRequired"] = json!(true);
             }

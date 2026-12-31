@@ -1,12 +1,12 @@
-use base64::{engine::general_purpose::STANDARD, Engine};
 use crate::auth::ORIGIN;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
-use tauri::{AppHandle, Emitter};
+
+use crate::host::AppHandle;
 
 pub const UPDATE_URL: &str = "https://api.nextllms.de/api/desktop/update";
 pub const UPDATE_STREAM_URL: &str = "https://api.nextllms.de/api/desktop/update/stream";
@@ -14,13 +14,51 @@ pub const UPDATE_STREAM_URL: &str = "https://api.nextllms.de/api/desktop/update/
 struct StagedUpdate {
     path: tempfile::TempPath,
     sha256: String,
+    version: String,
+    is_setup: bool,
 }
 
 static STAGED: std::sync::Mutex<Option<StagedUpdate>> = std::sync::Mutex::new(None);
 
+// Do not remove unrelated files. Windows can still be releasing the setup image.
+fn cleanup_staged(dir: &std::path::Path) {
+    let Ok(items) = fs::read_dir(dir) else { return };
+    for item in items.flatten() {
+        let name = item.file_name();
+        let Some(digest) = name.to_str().and_then(|n| {
+            n.strip_suffix("-Setup.exe")
+                .or_else(|| n.strip_suffix(".exe"))
+        }) else {
+            continue;
+        };
+        if digest.len() != 64
+            || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+            || !item.file_type().is_ok_and(|t| t.is_file())
+        {
+            continue;
+        }
+        let Ok(mut f) = fs::File::open(item.path()) else {
+            continue;
+        };
+        let mut hash = Sha256::new();
+        if std::io::copy(&mut f, &mut hash).is_ok() && format!("{:x}", hash.finalize()) == digest {
+            drop(f);
+            for _ in 0..10 {
+                if fs::remove_file(item.path()).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        }
+    }
+}
+
 pub fn spawn_update_watcher(app: AppHandle) {
+    if let Ok(dir) = app.app_local_data_dir() {
+        tokio::task::spawn_blocking(move || cleanup_staged(&dir.join("updates")));
+    }
     let current_version = env!("CARGO_PKG_VERSION").to_string();
-    tauri::async_runtime::spawn(async move {
+    tokio::task::spawn(async move {
         let mut last_emitted = String::new();
         let stream_client = reqwest::Client::builder()
             .https_only(true)
@@ -45,15 +83,24 @@ pub fn spawn_update_watcher(app: AppHandle) {
                         let mut buffer = String::new();
                         while let Some(Ok(chunk)) = stream.next().await {
                             buffer.push_str(&String::from_utf8_lossy(&chunk));
-                            if buffer.len() > 65_536 { break; }
+                            if buffer.len() > 65_536 {
+                                break;
+                            }
                             while let Some(pos) = buffer.find("\n\n") {
                                 let frame = buffer[..pos].to_string();
                                 buffer.drain(..pos + 2);
                                 for line in frame.lines() {
                                     if let Some(data) = line.strip_prefix("data:") {
-                                        if let Ok(manifest) = serde_json::from_str::<RemoteManifest>(data.trim()) {
-                                            let available = valid_version(&manifest.version) && parse_semver(&manifest.version) > parse_semver(&current_version);
-                                            if available && manifest.version != last_emitted && verify_release(&manifest).is_ok() {
+                                        if let Ok(manifest) =
+                                            serde_json::from_str::<RemoteManifest>(data.trim())
+                                        {
+                                            let available = valid_version(&manifest.version)
+                                                && parse_semver(&manifest.version)
+                                                    > parse_semver(&current_version);
+                                            if available
+                                                && manifest.version != last_emitted
+                                                && verify_release(&manifest).is_ok()
+                                            {
                                                 last_emitted = manifest.version.clone();
                                                 let info = UpdateInfo {
                                                     available: true,
@@ -77,7 +124,7 @@ pub fn spawn_update_watcher(app: AppHandle) {
                 }
             }
 
-            let _ = tauri::async_runtime::spawn_blocking(|| {
+            let _ = tokio::task::spawn_blocking(|| {
                 std::thread::sleep(std::time::Duration::from_secs(30));
             })
             .await;
@@ -136,18 +183,10 @@ fn parse_semver(v: &str) -> (u64, u64, u64) {
 
 fn valid_version(value: &str) -> bool {
     let parts: Vec<_> = value.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|part| {
-        !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
-    })
-}
-
-pub fn cleanup_old_binary() {
-    if let Ok(exe) = std::env::current_exe() {
-        let old = PathBuf::from(format!("{}.old", exe.display()));
-        if old.exists() {
-            let _ = fs::remove_file(old);
-        }
-    }
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
+        })
 }
 
 pub async fn check_for_updates(current_version: &str) -> Result<UpdateInfo, String> {
@@ -199,14 +238,24 @@ pub async fn check_for_updates(current_version: &str) -> Result<UpdateInfo, Stri
 
 fn release_message(manifest: &RemoteManifest) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&(
-        "nextllms-desktop-update-v1", &manifest.version, &manifest.download_url,
-        &manifest.sha256, manifest.size, &manifest.notes, &manifest.pub_date, manifest.critical,
-    )).map_err(|_| "Update-Metadaten konnten nicht gelesen werden".into())
+        "nextllms-desktop-update-v1",
+        &manifest.version,
+        &manifest.download_url,
+        &manifest.sha256,
+        manifest.size,
+        &manifest.notes,
+        &manifest.pub_date,
+        manifest.critical,
+    ))
+    .map_err(|_| "Update-Metadaten konnten nicht gelesen werden".into())
 }
 
 fn verify_release(manifest: &RemoteManifest) -> Result<(), String> {
-    let encoded = option_env!("NEXTLLMS_UPDATE_PUBLIC_KEY").ok_or("Kein Update-Signaturschlüssel in dieser App-Version.")?;
-    let public_key = STANDARD.decode(encoded).map_err(|_| "Ungültiger Update-Signaturschlüssel.")?;
+    let encoded = option_env!("NEXTLLMS_UPDATE_PUBLIC_KEY")
+        .ok_or("Kein Update-Signaturschlüssel in dieser App-Version.")?;
+    let public_key = STANDARD
+        .decode(encoded)
+        .map_err(|_| "Ungültiger Update-Signaturschlüssel.")?;
     verify_release_with_key(manifest, &public_key)
 }
 
@@ -220,7 +269,9 @@ fn verify_release_with_key(manifest: &RemoteManifest, public_key: &[u8]) -> Resu
     {
         return Err("Update-Metadaten sind ungültig oder ohne Signatur.".into());
     }
-    let signature = STANDARD.decode(&manifest.signature).map_err(|_| "Ungültige Update-Signatur.")?;
+    let signature = STANDARD
+        .decode(&manifest.signature)
+        .map_err(|_| "Ungültige Update-Signatur.")?;
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
         .verify(&release_message(manifest)?, &signature)
         .map_err(|_| "Update-Signatur konnte nicht bestätigt werden.".into())
@@ -230,8 +281,10 @@ fn is_allowed_download_url(raw: &str) -> bool {
     let Ok(parsed) = url::Url::parse(raw) else {
         return false;
     };
-    if parsed.scheme() != "https" || !parsed.username().is_empty()
-        || parsed.password().is_some() || parsed.port().is_some_and(|port| port != 443)
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some_and(|port| port != 443)
     {
         return false;
     }
@@ -241,24 +294,36 @@ fn is_allowed_download_url(raw: &str) -> bool {
     )
 }
 
-pub async fn download_update_only(app: AppHandle, _requested: UpdateInfo) -> Result<String, String> {
+pub async fn download_update_only(
+    app: AppHandle,
+    _requested: UpdateInfo,
+) -> Result<String, String> {
     let info = check_for_updates(env!("CARGO_PKG_VERSION")).await?;
-    if !is_allowed_download_url(&info.download_url) {
+    if !is_allowed_download_url(&info.download_url)
+        || !info.download_url.to_ascii_lowercase().ends_with(".exe")
+    {
         return Err("Ungültige Download-URL für das Update.".into());
     }
-    let current_exe = std::env::current_exe()
-        .map_err(|_| "Aktueller App-Pfad konnte nicht ermittelt werden".to_string())?;
-    let exe_dir = current_exe
-        .parent()
-        .ok_or_else(|| "App-Verzeichnis nicht gefunden".to_string())?;
-    if !info.available || info.sha256.len() != 64 || !info.sha256.bytes().all(|b| b.is_ascii_hexdigit()) || info.size == 0 || info.size > 200 * 1024 * 1024 {
+    let is_setup = info.download_url.to_ascii_lowercase().ends_with("-setup.exe");
+    let suffix = if is_setup { "-Setup.exe" } else { ".exe" };
+    let staging = app
+        .app_local_data_dir()
+        .map_err(|_| "Update-Ordner fehlt")?
+        .join("updates");
+    fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    if !info.available
+        || info.sha256.len() != 64
+        || !info.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        || info.size == 0
+        || info.size > 200 * 1024 * 1024
+    {
         return Err("Unvollständige Update-Informationen.".into());
     }
     let mut file = tempfile::Builder::new()
         .prefix("nextllms-update-")
-        .suffix(".new")
-        .tempfile_in(exe_dir)
-        .map_err(|e| format!("Update kann im Programmordner nicht gespeichert werden: {e}"))?;
+        .suffix(suffix)
+        .tempfile_in(&staging)
+        .map_err(|e| format!("Update kann im Update-Ordner nicht gespeichert werden: {e}"))?;
 
     let client = reqwest::Client::builder()
         .https_only(true)
@@ -297,56 +362,111 @@ pub async fn download_update_only(app: AppHandle, _requested: UpdateInfo) -> Res
         };
         if percent != last_percent {
             last_percent = percent;
-            let _ = app.emit("update-progress", UpdateProgress { downloaded, total, percent });
+            let _ = app.emit(
+                "update-progress",
+                UpdateProgress {
+                    downloaded,
+                    total,
+                    percent,
+                },
+            );
         }
     }
-    file.flush().map_err(|_| "Fehler beim Abschließen der Update-Datei".to_string())?;
+    file.flush()
+        .map_err(|_| "Fehler beim Abschließen der Update-Datei".to_string())?;
     file.as_file().sync_all().map_err(|e| e.to_string())?;
     let computed = format!("{:x}", hasher.finalize());
     if downloaded != info.size || !computed.eq_ignore_ascii_case(info.sha256.trim()) {
         return Err("Größe oder Prüfsumme des Updates stimmt nicht überein.".into());
     }
-    let path = file.into_temp_path();
+    let dest = staging.join(format!("{computed}{suffix}"));
+    file.into_temp_path()
+        .persist(&dest)
+        .map_err(|e| e.to_string())?;
+    let path = tempfile::TempPath::try_from_path(dest).map_err(|e| e.to_string())?;
     let name = path.to_string_lossy().into_owned();
-    *STAGED.lock().map_err(|_| "Update-Speicher gesperrt")? = Some(StagedUpdate { path, sha256: computed });
+    *STAGED.lock().map_err(|_| "Update-Speicher gesperrt")? = Some(StagedUpdate {
+        path,
+        sha256: computed,
+        version: info.latest_version,
+        is_setup,
+    });
     Ok(name)
 }
 
 pub fn apply_downloaded_update(app: AppHandle, new_path: String) -> Result<(), String> {
-    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut slot = STAGED.lock().map_err(|_| "Update-Speicher gesperrt")?;
-    let update = slot.as_ref().filter(|item| item.path.to_string_lossy() == new_path)
+    let update = slot
+        .as_ref()
+        .filter(|item| item.path.to_string_lossy() == new_path)
         .ok_or("Bitte lade das Update erneut herunter.")?;
-
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let shell = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows-Ordner fehlt")?)
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let hash = update.sha256.clone();
-        let path = slot.take().unwrap().path.keep().map_err(|e| e.to_string())?;
-        if let Err(error) = std::process::Command::new(shell)
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", include_str!("install-update.ps1")])
-            .env("NL_UPDATE_PID", std::process::id().to_string())
-            .env("NL_UPDATE_SRC", &path)
-            .env("NL_UPDATE_DST", &current_exe)
-            .env("NL_UPDATE_HASH", hash)
-            .creation_flags(0x0800_0000)
-            .spawn()
-        {
-            let _ = fs::remove_file(path);
-            return Err(format!("Update-Helfer konnte nicht gestartet werden: {error}"));
+        use std::os::windows::fs::OpenOptionsExt;
+        // Hold a read-only sharing handle until Windows has mapped the verified image.
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&update.path)
+            .map_err(|e| e.to_string())?;
+        let mut hash = Sha256::new();
+        std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+        if format!("{:x}", hash.finalize()) != update.sha256 {
+            return Err("Update-Datei wurde verändert.".into());
         }
+        let path: &std::path::Path = update.path.as_ref();
+        let pid = std::process::id();
+        if update.is_setup {
+            std::process::Command::new(path)
+                .args(["/S", "/UPDATE", &format!("/WAITPID={pid}")])
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        } else {
+            let uninstaller = std::env::var_os("LOCALAPPDATA")
+                .map(std::path::PathBuf::from)
+                .map(|p| p.join("Programs").join("NextLLMs Code").join("Uninstaller.exe"))
+                .filter(|p| p.exists());
+            if let Some(installer) = uninstaller {
+                std::process::Command::new(installer)
+                    .args([
+                        "/S",
+                        "/UPDATE",
+                        &format!("/WAITPID={pid}"),
+                        &format!("/PAYLOAD={}", path.display()),
+                        &format!("/VERSION={}", update.version),
+                    ])
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            } else {
+                let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                let script = format!(
+                    "$ErrorActionPreference='SilentlyContinue'; \
+                     try {{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }} catch {{}}; \
+                     for ($i=0; $i -lt 40; $i++) {{ \
+                       try {{ Copy-Item -LiteralPath '{}' -Destination '{}' -Force; break }} catch {{ Start-Sleep -Milliseconds 300 }} \
+                     }}; \
+                     Start-Process -FilePath '{}'",
+                    path.display().to_string().replace('\'', "''"),
+                    current_exe.display().to_string().replace('\'', "''"),
+                    current_exe.display().to_string().replace('\'', "''"),
+                );
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                std::process::Command::new("powershell.exe")
+                    .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        drop(file);
+        // Keep the staged file until the updater finishes. Clean up next time.
+        let _ = slot.take().unwrap().path.keep();
+        app.exit(0);
+        Ok(())
     }
     #[cfg(not(windows))]
-    {
-        fs::rename(&update.path, &current_exe).map_err(|e| e.to_string())?;
-        std::process::Command::new(&current_exe).spawn().map_err(|e| e.to_string())?;
-        slot.take();
-    }
-    drop(slot);
-    app.exit(0);
-    Ok(())
+    Err("Dieses Installationspaket ist für Windows.".into())
 }
 
 pub async fn download_and_install_update(app: AppHandle, info: UpdateInfo) -> Result<(), String> {
@@ -359,6 +479,20 @@ mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair};
 
+    #[test]
+    fn only_removes_matching_staged_setups() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("{:x}-Setup.exe", Sha256::digest(b"test"));
+        let named = dir.path().join(name);
+        let other = dir.path().join("my-Setup.exe");
+        fs::write(&named, b"other").unwrap();
+        fs::write(&other, b"test").unwrap();
+        cleanup_staged(dir.path());
+        assert!(named.exists() && other.exists());
+        fs::write(&named, b"test").unwrap();
+        cleanup_staged(dir.path());
+        assert!(!named.exists() && other.exists());
+    }
     #[test]
     fn release_signature_binds_all_fields_and_rejects_unsigned_manifests() {
         let random = ring::rand::SystemRandom::new();
@@ -376,11 +510,15 @@ mod tests {
         };
         let public = key.public_key().as_ref();
         assert!(verify_release_with_key(&manifest, public).is_err());
-        assert_eq!(String::from_utf8(release_message(&manifest).unwrap()).unwrap(), format!(
-            r#"["nextllms-desktop-update-v1","0.4.21","https://nextllms.de/downloads/NextLLMs-Code-0.4.21.exe","{}",1024,"Sicherheitsupdate","2026-12-27T23:00:00Z",false]"#,
-            "ab".repeat(32),
-        ));
-        manifest.signature = STANDARD.encode(key.sign(&release_message(&manifest).unwrap()).as_ref());
+        assert_eq!(
+            String::from_utf8(release_message(&manifest).unwrap()).unwrap(),
+            format!(
+                r#"["nextllms-desktop-update-v1","0.4.21","https://nextllms.de/downloads/NextLLMs-Code-0.4.21.exe","{}",1024,"Sicherheitsupdate","2026-12-27T23:00:00Z",false]"#,
+                "ab".repeat(32),
+            )
+        );
+        manifest.signature =
+            STANDARD.encode(key.sign(&release_message(&manifest).unwrap()).as_ref());
         assert!(verify_release_with_key(&manifest, public).is_ok());
         let mut changed = manifest.clone();
         changed.version = "0.4.22".into();
@@ -396,8 +534,12 @@ mod tests {
 
     #[test]
     fn download_urls_require_the_expected_https_origin() {
-        assert!(is_allowed_download_url("https://nextllms.de/downloads/NextLLMs-Code.exe"));
-        assert!(!is_allowed_download_url("https://nextllms.de@attacker.invalid/file"));
+        assert!(is_allowed_download_url(
+            "https://nextllms.de/downloads/NextLLMs-Code.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://nextllms.de@attacker.invalid/file"
+        ));
         assert!(!is_allowed_download_url("https://user@nextllms.de/file"));
         assert!(!is_allowed_download_url("https://nextllms.de:8443/file"));
         assert!(!is_allowed_download_url("http://nextllms.de/file"));
@@ -406,8 +548,25 @@ mod tests {
     #[test]
     fn versions_contain_only_three_numeric_components() {
         assert!(valid_version("0.4.10"));
+        assert!(valid_version("0.5.0"));
+        assert!(parse_semver("0.5.0") > parse_semver("0.4.30"));
+        assert!(parse_semver("0.5.1") > parse_semver("0.5.0"));
         assert!(!valid_version("0.4.10<img>"));
         assert!(!valid_version("0.4.10.1"));
         assert!(!valid_version("0..10"));
+    }
+
+    #[test]
+    fn download_urls_accept_direct_and_setup_exe() {
+        assert!(is_allowed_download_url(
+            "https://nextllms.de/downloads/NextLLMs-Code-0.4.30.exe"
+        ));
+        assert!(is_allowed_download_url(
+            "https://nextllms.de/downloads/NextLLMs-Code-0.5.0-Setup.exe"
+        ));
+        assert!(is_allowed_download_url(
+            "https://api.nextllms.de/downloads/NextLLMs-Code-0.5.0.exe"
+        ));
+        assert!(!is_allowed_download_url("https://evil.example/app.exe"));
     }
 }

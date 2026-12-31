@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Mutex};
 
+use crate::host::State;
 use futures_util::future::{AbortHandle, Abortable};
-use tauri::{Manager, State};
 
 use crate::{gateway, local_chats, require_code_access, AccountAccess};
 
@@ -17,14 +17,18 @@ impl SubagentRuns {
     pub fn stop(&self, chat_id: &str) {
         if let Ok(runs) = self.0.lock() {
             for ((chat, _), handle) in runs.iter() {
-                if chat == chat_id { handle.abort(); }
+                if chat == chat_id {
+                    handle.abort();
+                }
             }
         }
     }
 
     pub fn stop_all(&self) {
         if let Ok(runs) = self.0.lock() {
-            for handle in runs.values() { handle.abort(); }
+            for handle in runs.values() {
+                handle.abort();
+            }
         }
     }
 }
@@ -36,13 +40,14 @@ struct Registration<'a> {
 
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
-        if let Ok(mut runs) = self.runs.0.lock() { runs.remove(&self.key); }
+        if let Ok(mut runs) = self.runs.0.lock() {
+            runs.remove(&self.key);
+        }
     }
 }
 
-#[tauri::command]
 pub async fn run_subagent_turn(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     access: State<'_, AccountAccess>,
     runs: State<'_, SubagentRuns>,
     chat_id: String,
@@ -51,14 +56,24 @@ pub async fn run_subagent_turn(
     model: String,
 ) -> Result<String, String> {
     require_code_access(&access)?;
-    let valid_id = |id: &str| !id.is_empty() && id.len() <= 100
-        && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'));
-    if !valid_id(&chat_id) || !valid_id(&worker_id)
-        || content.trim().is_empty() || content.len() > 64_000 || model.len() > 200
+    let valid_id = |id: &str| {
+        !id.is_empty()
+            && id.len() <= 100
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    };
+    if !valid_id(&chat_id)
+        || !valid_id(&worker_id)
+        || content.trim().is_empty()
+        || content.len() > 64_000
+        || model.len() > 200
     {
         return Err("Ungültige Unteragenten-Anfrage.".into());
     }
-    let use_gateway = access.local_gateway.load(std::sync::atomic::Ordering::Acquire);
+    let use_gateway = access
+        .local_gateway
+        .load(std::sync::atomic::Ordering::Acquire);
     if use_gateway {
         app.state::<gateway::Gateway>().get(&app, &chat_id)?;
     } else {
@@ -67,16 +82,26 @@ pub async fn run_subagent_turn(
     let (abort, registration) = AbortHandle::new_pair();
     let key = (chat_id, worker_id);
     {
-        let mut active = runs.0.lock().map_err(|_| "Unteragentenstatus nicht verfügbar")?;
+        let mut active = runs
+            .0
+            .lock()
+            .map_err(|_| "Unteragentenstatus nicht verfügbar")?;
         if active.len() >= 3 || active.contains_key(&key) {
             return Err("Es können höchstens drei Unteragenten gleichzeitig arbeiten.".into());
         }
         active.insert(key.clone(), abort);
     }
     let _guard = Registration { runs: &runs, key };
-    let result = Abortable::new(async {
-        if use_gateway { gateway::subagent_reply(&content).await }
-        else { local_chats::subagent_reply(&model, &content).await }
-    }, registration).await;
+    let result = Abortable::new(
+        async {
+            if use_gateway {
+                gateway::subagent_reply(&model, &content).await
+            } else {
+                local_chats::subagent_reply(&model, &content).await
+            }
+        },
+        registration,
+    )
+    .await;
     result.unwrap_or_else(|_| Err("Unteragent wurde abgebrochen.".into()))
 }

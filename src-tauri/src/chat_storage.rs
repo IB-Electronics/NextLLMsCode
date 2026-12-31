@@ -1,4 +1,4 @@
-use std::{fs, io::Write, path::Path};
+use std::{io::Write, path::Path};
 
 use rand::{rngs::OsRng, RngCore};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
