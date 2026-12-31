@@ -166,9 +166,10 @@ impl Desktop {
             }
             y += 32.;
         }
+        let footer_height = if self.update.is_some() { 118. } else { 82. };
         region(
             ui,
-            r(10., y + 18., 270., area.bottom() - y - 82.),
+            r(10., y + 18., 270., area.bottom() - y - footer_height),
             "sidebar-entries",
             |ui| {
                 ScrollArea::vertical()
@@ -510,13 +511,22 @@ impl Desktop {
             }
         }
         if let Some(update) = &self.update {
-            if ui
-                .put(
-                    r(18., y - 73., 245., 30.),
-                    Button::new(format!("↑  v{}", update.latest_version)),
-                )
-                .clicked()
-            {
+            let rect = r(10., y - 61., 270., 34.);
+            let center_y = rect.center().y;
+            let label = self.t("sidebar.updateAvailable");
+            let response = ui
+                .interact(rect, ui.make_persistent_id("sidebar-update"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+            let emphasized = response.hovered() || response.has_focus();
+            let fill = lerp_color(p.rail, p.accent, if emphasized { 0.21 } else { 0.10 });
+            let border = lerp_color(p.line, p.accent, if emphasized { 0.70 } else { 0.35 });
+            surface(ui, rect, 8, fill, border);
+            self.assets.icon(ui, pos2(rect.left() + 16., center_y), "refresh", 14., p.text);
+            text(ui, pos2(rect.left() + 30., center_y), Align2::LEFT_CENTER, label, 12., true, p.text);
+            text(ui, pos2(rect.right() - 29., center_y), Align2::RIGHT_CENTER, &format!("v{}", update.latest_version), 11., false, p.muted);
+            self.assets.icon(ui, pos2(rect.right() - 15., center_y), "chevron", 12., p.muted);
+            if response.clicked() {
                 self.settings(5)
             }
         }

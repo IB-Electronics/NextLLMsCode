@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.5.1"><img alt="Release v0.5.1" src="https://img.shields.io/badge/release-v0.5.1-ff7849?style=for-the-badge&logo=github"></a>
+  <a href="https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.5.2"><img alt="Release v0.5.2" src="https://img.shields.io/badge/release-v0.5.2-ff7849?style=for-the-badge&logo=github"></a>
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-52cddd?style=for-the-badge&logo=tauri">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-282833?style=for-the-badge&logo=rust">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.5.1/NextLLMs-Code-Installer.exe">Download for Windows â†“</a></strong> &nbsp; Â· &nbsp;
+  <strong><a href="https://github.com/IB-Electronics/NextLLMsCode/releases/download/v0.5.2/NextLLMs-Code-Installer.exe">Download for Windows â†“</a></strong> &nbsp; Â· &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; Â· &nbsp;
   <a href="#models-and-context">Models</a> &nbsp; Â· &nbsp;
   <a href="#skills">Skills</a> &nbsp; Â· &nbsp;
@@ -32,7 +32,7 @@
 
 ## Quick start
 
-1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.5.1)** to install the native Windows app.
+1. **Run the [Windows executable](https://github.com/IB-Electronics/NextLLMsCode/releases/tag/v0.5.2)** to install the native Windows app.
 2. **Choose a provider.** Sign in with a NextLLMs account that has Code access, or connect your own HTTPS gateway with an API key and model ID. Gateway requests go to your provider and may incur charges.
 3. **Open a project folder.** Select **Plan** and try the prompt below. Review the plan before switching to an editing mode.
 

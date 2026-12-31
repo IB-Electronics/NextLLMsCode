@@ -1,7 +1,7 @@
 {
   "name": "nextllms-code",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "scripts": {
     "dev": "cargo run --manifest-path src-tauri/Cargo.toml --locked",
